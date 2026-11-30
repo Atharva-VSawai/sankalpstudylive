@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, unauthorized, notFound, forbidden, getAuth } from "@/lib/api"
-import { heartbeatLiveRoomSession, getEntitlement, entitlementToResponse, closeActiveLiveRoomSession, LIVE_ROOM_HEARTBEAT_TIMEOUT_MS } from "@/lib/entitlement"
-import { closeSession } from "@/app/api/study/sessions/route"
+import { heartbeatLiveRoomSession, getEntitlement, entitlementToResponse, LIVE_ROOM_HEARTBEAT_TIMEOUT_MS } from "@/lib/entitlement"
+import { finalizeSession } from "@/lib/finalize-session"
+import { heartbeat } from "@/lib/presence"
 
 // POST /api/rooms/[id]/heartbeat
 // Called by the client every ~20s while connected to a live room. The server:
@@ -18,6 +19,7 @@ import { closeSession } from "@/app/api/study/sessions/route"
 // either; it only accrues when the session closes. The live-elapsed is
 // computed from the server clock, not from any client-supplied value.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const requestedAt = new Date()
   const ctx = await getAuth(req)
   if (!ctx) return unauthorized()
   const { id } = await params
@@ -29,33 +31,44 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const allowance = await db.freeRoomAllowance.findUnique({ where: { userId: ctx.userId } })
   if (!allowance?.activeSessionId || allowance.activeRoomId !== id || body?.sessionId !== allowance.activeSessionId) {
+    if (!allowance?.activeSessionId && typeof body?.sessionId === "string") {
+      const ended = await db.studySession.findFirst({
+        where: { id: body.sessionId, userId: ctx.userId, roomId: id, endedAt: { not: null } },
+        select: { id: true },
+      })
+      if (ended) {
+        const ent = await getEntitlement(ctx.userId)
+        if (!ent.canJoinLiveRoom) return ok({ ...entitlementToResponse(ent), exhausted: true, reason: "FREE_ALLOWANCE_EXHAUSTED" })
+      }
+    }
     return forbidden("No active presence in this room.", "NOT_IN_ROOM")
   }
+  const session = { id: allowance.activeSessionId, userId: ctx.userId, roomId: id }
 
   // Finalize at the last observed server heartbeat after a network/browser
   // loss. Do not let the later request time inflate the study session.
   const timeoutAt = allowance.lastHeartbeatAt
     ? new Date(allowance.lastHeartbeatAt.getTime() + LIVE_ROOM_HEARTBEAT_TIMEOUT_MS)
     : null
-  if (timeoutAt && timeoutAt.getTime() < Date.now()) {
-    const user = await db.user.findUnique({ where: { id: ctx.userId }, select: { timezone: true } })
-    await closeSession(allowance.activeSessionId, user?.timezone ?? "Asia/Kolkata", timeoutAt)
-    await closeActiveLiveRoomSession(ctx.userId, timeoutAt)
-    return ok({ exhausted: false, timedOut: true, ...entitlementToResponse(await getEntitlement(ctx.userId)) })
+  if (timeoutAt && timeoutAt < requestedAt) {
+    await finalizeSession(session, timeoutAt)
+    const refreshed = await getEntitlement(ctx.userId)
+    return ok({ exhausted: !refreshed.canJoinLiveRoom, timedOut: true, ...entitlementToResponse(refreshed) })
   }
 
-  await heartbeatLiveRoomSession(ctx.userId, id)
-  await db.roomMember.updateMany({ where: { roomId: id, userId: ctx.userId, leftAt: null }, data: { lastSeenAt: new Date() } })
-
-  // Recompute entitlement.
-  const ent = await getEntitlement(ctx.userId)
+  const ent = await heartbeatLiveRoomSession(ctx.userId, id, session.id)
+  if (ent.activeSessionId !== session.id) return forbidden("No active presence in this room.", "NOT_IN_ROOM")
 
   // ── Server-side exhaustion: if free and remaining <= 0, close the session ──
   // The client must disconnect from LiveKit on exhausted=true. Even if it
   // doesn't, the next /presence or /token call will refuse. This is the
   // authoritative "00:00 closes the room" enforcement.
   if (!ent.isPaid && ent.remainingFreeSeconds <= 0 && ent.hasActiveSession) {
-    await closeActiveLiveRoomSession(ctx.userId)
+    const previouslyUsed = ent.windowStartedAt.getTime() === allowance.windowStartedAt.getTime()
+      ? allowance.consumedSeconds
+      : 0
+    const exhaustedAt = new Date(ent.activeSessionStartedAt!.getTime() + (ent.allowanceSeconds - previouslyUsed) * 1000)
+    await finalizeSession(session, exhaustedAt)
     const refreshed = await getEntitlement(ctx.userId)
     return ok({
       ...entitlementToResponse(refreshed),
@@ -64,6 +77,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     })
   }
 
+  heartbeat(id, ctx.userId)
+  await db.roomMember.updateMany({
+    where: { roomId: id, userId: ctx.userId, leftAt: null, lastSeenAt: { lt: requestedAt } },
+    data: { lastSeenAt: requestedAt },
+  })
   return ok({
     ...entitlementToResponse(ent),
     exhausted: false,

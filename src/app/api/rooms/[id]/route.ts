@@ -2,7 +2,7 @@ import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, notFound, unauthorized, forbidden, badRequest, getAuth, isModerator } from "@/lib/api"
 import { clearRoom, listParticipants, getTimer, reapStale } from "@/lib/presence"
-import { closeSession } from "@/app/api/study/sessions/route"
+import { closeSession } from "@/lib/study-session"
 import { closeActiveLiveRoomSession } from "@/lib/entitlement"
 import { closeLiveKitRoom } from "@/lib/livekit-admin"
 
@@ -104,8 +104,10 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       db.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
       db.studySession.findFirst({ where: { userId, roomId: id, endedAt: null }, orderBy: { startedAt: "desc" } }),
     ])
-    if (session) await closeSession(session.id, user?.timezone ?? "Asia/Kolkata", endedAt)
-    await closeActiveLiveRoomSession(userId)
+    if (session) {
+      await closeSession(session.id, user?.timezone ?? "Asia/Kolkata", endedAt)
+      await closeActiveLiveRoomSession(userId, session.id, endedAt)
+    }
   }))
 
   // LiveKit is the media authority. Delete the corresponding LiveKit room so

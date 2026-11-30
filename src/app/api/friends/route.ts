@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, unauthorized, badRequest, notFound, getAuth } from "@/lib/api"
-import { isNotifEnabled } from "@/app/api/notifications/preferences/route"
+import { isNotifEnabled } from "@/lib/notification-preferences"
 
 // GET /api/friends — list friends + pending requests
 export async function GET(req: NextRequest) {

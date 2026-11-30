@@ -1,0 +1,48 @@
+{
+  "name": "sankalp-application",
+  "version": "1.0.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "export:android": "expo export --platform android",
+    "ios": "expo run:ios"
+  },
+  "dependencies": {
+    "@livekit/react-native": "2.9.2",
+    "@livekit/react-native-webrtc": "137.0.1",
+    "@livekit/throws-transformer": "^0.1.8",
+    "@react-native-async-storage/async-storage": "^2.1.2",
+    "@react-native-google-signin/google-signin": "^16.1.5",
+    "@supabase/supabase-js": "^2.57.4",
+    "@tanstack/react-query": "^5.82.0",
+    "@types/sdp-transform": "^3.0.0",
+    "es-abstract": "^1.24.2",
+    "expo": "^54.0.0",
+    "expo-camera": "^17.0.0",
+    "expo-constants": "^18.0.0",
+    "expo-image-picker": "^17.0.0",
+    "expo-linking": "^8.0.0",
+    "expo-router": "^6.0.0",
+    "expo-secure-store": "^15.0.0",
+    "expo-status-bar": "^3.0.0",
+    "livekit-client": "2.20.1",
+    "lucide-react-native": "^1.52.0",
+    "react": "19.1.0",
+    "react-native": "0.81.4",
+    "react-native-razorpay": "3.0.0",
+    "react-native-safe-area-context": "^5.6.0",
+    "react-native-screens": "~4.16.0",
+    "react-native-svg": "15.12.1",
+    "sdp-transform": "^3.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.1.10",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "^10.0.0",
+    "typescript": "~5.9.2"
+  }
+}

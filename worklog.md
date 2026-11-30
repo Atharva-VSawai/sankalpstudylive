@@ -128,3 +128,118 @@
 - Added native LiveKit WebRTC and companion WebRTC dependency; configured camera/microphone permissions, adaptive stream, dynacast, and release resource shrinking/minification settings.
 - TypeScript check passes. Expo prebuild passes. Expo Doctor could not run because the bundled local CLI rejects its config command.
 - Release compilation reached native LiveKit and JS bundle tasks; a subsequent build was interrupted while still compiling and needs one final uninterrupted run.
+
+## 2026-09-25 � Capacitor Android Prototype
+
+- Created Capacitor WebView wrapper at \c:\Users\athar\Desktop\sankalp-capacitor\ pointing to production https://www.sankalpstudylive.in. Zero changes to backend, APIs, database, or business logic.
+- Added AndroidManifest.xml with camera/microphone/storage/network permissions and HTTPS deep links for sankalpstudylive.in.
+- Added MainActivity.java with wake lock (screen stays on during study sessions) and hardware acceleration for WebRTC video.
+- Added network_security_config.xml enforcing HTTPS-only for all domains.
+- Added App Links verification file at public/.well-known/assetlinks.json with debug and release SHA256 fingerprints. This enables Android to redirect OAuth callbacks back into the app instead of Chrome.
+- Debug APK built successfully (264 tasks, 2m44s). Email/password auth confirmed working.
+- Known limitation: Google OAuth opens Chrome Custom Tab (expected behavior for Supabase PKCE flow); App Links + assetlinks.json fix routes the callback back to the app automatically once deployed to Vercel.
+
+
+## 2026-10-07 — Scheduled session foundation
+
+- Added additive `ScheduledSession` and `ScheduledSessionParticipant` Prisma models for community-linked accountability sessions. Planning intent is unique per user/session and is separate from verified `StudySession` records.
+- Added `/api/scheduled-sessions` GET/POST and `/api/scheduled-sessions/[id]/intent` POST/DELETE. All community membership, room ownership, timing, and duplicate-intent checks remain server-side.
+- Added the community detail Upcoming sessions section with separate real live-presence and planning-intent counts. Live session CTA routes through the existing room flow; planning intent does not consume allowance or award study credit.
+- No migration or database push was executed. `prisma validate`, `prisma generate`, `bunx tsc --noEmit`, and `bun run lint` passed.
+
+## 2026-10-07 — Native React Native application
+
+
+- Added the isolated Expo Router React Native application under `application/`; existing website source and backend routes remain unchanged.
+- Added native authentication/session persistence, onboarding, dashboard, study/Pomodoro session flow, rooms with the existing LiveKit token endpoint and native LiveKit renderer, communities, friends, leaderboard, notifications, profile, settings, session summary, privacy, and room creation surfaces.
+- The app client uses the existing `/api` contract and bearer token; study duration, XP, streaks, badges, entitlements, and authorization remain server-owned.
+- `application` type-check and lint pass; Expo Android export and prebuild pass. Native Gradle compilation reached dependency compilation but could not download Maven React Native artifacts because `repo.maven.apache.org` was not resolvable in the build environment.
+- Resolved the Maven/DNS condition after repository/network verification and retained the Expo/RN versions; pinned LiveKit packages to the RN-compatible versions already used by the application. Debug and release Gradle builds completed successfully.
+- Fixed the release-only native startup crash by pinning `react-native-svg` to `15.12.1`, whose Android native sources are present and autolink correctly. The crash was `RNSVGPath` missing from the native ViewManager registry.
+- Release APK installed on `Medium_Phone` and reviewed with the supplied demo account. Captured screenshots under `application/verification/` for launch, authenticated dashboard, study timer, rooms, room detail, communities, profile, leaderboard, friends, notifications, settings, sign-out, and relogin.
+- Verification found no live room participants for the demo account (rooms report offline/0 participants). The LiveKit join action remained pending against the local backend token path, so real participant video/camera permission and allowance enforcement could not be truthfully marked as passed. Website code was not changed by this verification work.
+
+## 2026-10-07 — Native device API endpoint and LiveKit verification
+
+- Fixed the mobile room join contract to consume the backend's `serverUrl` token response, admit study presence through `/api/rooms/[id]/presence`, heartbeat and leave server-side, and preserve the microphone-disabled rule.
+- Updated the LiveKit client to `2.20.1`, registered React Native WebRTC globals, guarded placeholder tracks, and added a Hermes `DOMException` compatibility polyfill. This resolved the WebRTC detection error and release startup crash.
+- Verified on `Medium_Phone`: authenticated room join, server-authoritative elapsed time and free allowance countdown, real LiveKit camera video, camera off/on, microphone disabled, host-only Pomodoro enforcement, native timelapse start/recording/stop UI, and leave/reconnect behavior. Screenshots are in `application/verification/`.
+- Fixed physical-device API configuration by adding `application/.env` with the deployed HTTPS API endpoint and added a diagnostic network error containing the configured endpoint. For local backend testing on a phone, set `EXPO_PUBLIC_API_URL=http://192.168.1.42:3000` (or the current computer LAN address) before building; the phone and computer must be on the same Wi-Fi and the server must listen on the LAN interface.
+- Final release build command: `application/android/gradlew.bat app:assembleRelease --no-daemon`. APK generated at `application/android/app/build/outputs/apk/release/app-release.apk`, 144,567,295 bytes. Installation on `Medium_Phone` succeeded.
+
+## 2026-10-07 — Website parity pass and native home routing
+
+- Compared the authenticated website dashboard/profile/login surfaces against emulator screenshots using the supplied demo account.
+- Added native Google OAuth entry, email sign-up toggle, richer profile data (streak calendar, activity heatmap, badges, sessions, communities, referrals), native Study Journal, server-backed Pomodoro settings, notification preference toggles, and room tools for hand raise, reactions, chat, and friend invites.
+- Added website-parity dashboard actions: `Solo study` routes to the native Study tab and `Join a room` routes to the native Live rooms list. Verified both routes on `Medium_Phone` with screenshots.
+- Application type-check and lint pass; root `bun run lint` passes with one existing accessibility warning for the profile image.
+- Final APK rebuilt and installed successfully. APK size: 145,144,441 bytes. Verification screenshots: `application/verification/dashboard-primary-actions-final-2.png`, `dashboard-solo-route.png`, `dashboard-room-route.png`, `login-google-signup.png`, `study-pomodoro-updated.png`, and `profile-badges-calendar-final.png`.
+
+## 2026-10-07 — Android status-bar layout correction
+
+- Increased the shared native screen top inset from 20dp to 44dp so dashboard and tab-screen headers no longer render underneath the Android status bar on physical phone layouts.
+- Rebuilt and installed the release APK on `Medium_Phone`; verified the authenticated dashboard header, primary actions, stats, goal, and weekly activity after the change.
+- Verification screenshot: `application/verification/dashboard-safe-area-fixed-2.png`.
+## 2026-10-07 — Native LiveKit video controls and timelapse gating
+- Updated only `/application` for the room-control request; the website code was left untouched.
+- Added a Video action to the floating room toolbar with native LiveKit video on/off and front/back camera flip controls.
+- Timelapse now requires room video to already be on and shows a clear “Turn on video first” alert otherwise; it no longer enables video implicitly.
+- Turning room video off stops an active timelapse before cleanup.
+- Application typecheck and lint pass; release APK rebuild is in progress/verification follows.
+
+## 2026-10-07 — Auth and network responsiveness
+- Added an in-memory auth-token cache so authenticated API calls do not hit AsyncStorage repeatedly.
+- Added a 12-second request timeout with a user-readable timeout error instead of indefinite spinners.
+- Login/session bootstrap now skips `/auth/me` when no token exists and runs auth sync plus profile hydration in parallel.
+- Sign-out now clears the local session and app state immediately while Supabase sign-out continues in the background.
+- Room leave now navigates/disconnects immediately while the server presence-leave request is sent asynchronously.
+- Replaced mobile Google browser OAuth launch with native Google Sign-In account selection and Supabase `signInWithIdToken`; configured the existing public Supabase Google Web Client ID in the app environment.
+- Emulator verification confirms Google now launches through Google Play Services inside the app, not Chrome. The configured OAuth project still returns `DEVELOPER_ERROR` until Android OAuth registration includes package `com.sankalp.study` and the APK signing SHA-1 `2E:AE:DC:E5:A8:47:5B:EC:0F:3F:1E:99:DE:69:C6:7A:D3:78:D7:AF`.
+- Corrected the signing diagnosis: the actual release APK is signed by `application/android/app/debug.keystore`, SHA-1 `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25`. The prior `2E:AE...` fingerprint was from the unrelated global debug keystore.
+
+## 2026-10-07 — Room exit, admission resilience, and personal Pomodoro
+- Room Leave now immediately replaces the route with Rooms and sends server presence cleanup asynchronously.
+- Failed room admission now disconnects and exits the LiveKit surface immediately; the presence join request has a bounded 30-second allowance for backend cold starts.
+- Replaced the floating room Pomodoro actions that incorrectly called the host-only shared timer with a personal Pomodoro bottom sheet: start, pause, resume, reset, timestamp-based countdown, rounds, short/long breaks, and persisted `/pomodoro/settings` values.
+- Release APK rebuilt successfully and installed on the emulator. Typecheck and lint pass.
+
+## 2026-10-18 — Native audit and correctness fixes
+
+- Added `IMPLEMENTATION_AUDIT.md` with the website/native feature matrix, evidence limits, and remaining verification work. The requested mobile contract and architecture documents were absent from the checkout, so no contract text was invented.
+- Fixed native auth bootstrap to complete `/auth/sync` before reading `/auth/me`, avoiding a first-login race.
+- Fixed native solo-study sessions to retain the server-issued session ID and stop that exact session instead of selecting an arbitrary active session.
+- Changed native study elapsed time to derive from wall-clock timestamps so backgrounding/resume does not lose or invent time. Server duration remains authoritative.
+- Fixed the root timelapse multipart route's TypeScript compatibility cast for Next's legacy `FormData` type; runtime behavior remains the standard Web API `FormData`.
+- Added native study start/stop in-flight guards and removed an inert room allowance button.
+
+## 2026-10-18 — Release APK delivery
+
+- Added a native room-list retry/error state and retained server-authoritative room/session behavior.
+- Ran `application\android\gradlew.bat app:assembleRelease --no-daemon`; build succeeded.
+- Copied the release artifact to `builds\Sankalp-StudyLive.apk` (145,488,533 bytes), package `com.sankalp.study`, version `1.0.0`.
+- SHA-256: `B6E531113EB4AB13730578B8C61AD135A500DFB6FE9122D24C3ACD2CE1A86510`.
+- `adb devices` found no attached emulator/device, so install and launch verification remain blocked. The APK is a release build signed with the existing local debug keystore configuration.
+
+## 2026-11-30 — Live room allowance, exit, and Focus Pass
+
+- Web and Android now start the countdown at presence admission, display the shared server balance, and check with the server when the countdown reaches zero.
+- Leaving a room finalizes the identified study session and saves its free-room time before returning success. Normal exits stop the clock at the server’s receipt of the leave request. Lost connections use the existing heartbeat timeout.
+- Web Pomodoro reset now resets the personal timer without ending room attendance. Both clients return to Rooms after zero-minute sessions and open the summary after the server confirms a session with recorded study minutes.
+- Android now opens a Focus Pass purchase modal when the free allowance is exhausted, using the existing Razorpay checkout. Membership passes are accessible from Today and Rooms.
+- Added regression coverage for leaving and rejoining with 27 minutes, duplicate/stale leave requests, heartbeat timeout, short-session finalization, and the first allowance read after several days away. The mobile contract and architecture files are absent from this checkout. The changes use the existing shared endpoints and database schema.
+- All 12 tests passed. Web and Android TypeScript and lint checks passed. Built and signature-verified the Android APK at `application/android/app/build/outputs/apk/release/app-release.apk` with the project's existing signing setup. The backend changes were not deployed, and live room/device and Razorpay checkout verification remain pending.
+
+## 2026-11-30 — Android study theme and motion
+
+- Installed and applied `vercel-react-native-skills` to the existing Expo app. Introduced a paper-and-forest light theme and a matching dark theme, then redesigned sign-in, Today, the solo study timer, and bottom navigation around the main study actions.
+- Added native-driven entry, press, tab, and daily goal animations with a shared system reduced-motion preference. Kept the existing authentication, API routes, study session handling, and server-provided progress data.
+- The mobile contract and architecture documentation were absent from this checkout. Checked the Prisma models and existing API responses before updating the mobile UI.
+- All 12 repository tests passed. Checked Today and its daily goal, the Study timer and Pomodoro selector, sign-in, dark mode, and navigation with Android animations disabled on an emulator. Restored the emulator’s theme and animation settings after testing.
+- Root and mobile lint and mobile TypeScript checks passed. Built, signature-verified, and installed the final release APK at `application/android/app/build/outputs/apk/release/app-release.apk`, then confirmed the updated dashboard loaded with actual goal data.
+
+## 2026-11-30 — GitHub release preparation
+
+- Removed obsolete implementation reports and refreshed the root README for the existing web and Android apps. Excluded machine-local SDK files, signing material, audit captures, APKs, and tool caches from Git. Separated web and Android checks.
+- Added release signing through environment variables and an additive SQL patch for the scheduled session tables. The SQL patch targets databases on the prior schema and is applied separately from Git.
+- Removed the root `.env` from version control and retained the local copy. Credentials committed previously remain in Git history and require rotation.
+- Moved shared notification and study-session helpers out of Next.js route modules so production route validation accepts the handlers.

@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { ok, notFound, unauthorized, forbidden, getAuth } from "@/lib/api"
 import { joinRoom, leaveRoom, listParticipants, heartbeat, reapStale, updateParticipant } from "@/lib/presence"
 import { isGeneralStudyRoom, isUnassignedNonGeneralRoom } from "@/lib/room-access"
-import { closeSession } from "@/app/api/study/sessions/route"
-import { beginLiveRoomSession, canJoinLiveRoom, closeActiveLiveRoomSession, entitlementToResponse, FreeAllowanceExhaustedError, LiveRoomAlreadyActiveError } from "@/lib/entitlement"
+import { closeSession } from "@/lib/study-session"
+import { finalizeSession } from "@/lib/finalize-session"
+import { beginLiveRoomSession, canJoinLiveRoom, entitlementToResponse, FreeAllowanceExhaustedError, LiveRoomAlreadyActiveError } from "@/lib/entitlement"
 
 // GET /api/rooms/[id]/presence
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -15,45 +17,41 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
 // POST /api/rooms/[id]/presence — join (register in presence) + heartbeat
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const requestedAt = new Date()
   const ctx = await getAuth(req)
   if (!ctx) return unauthorized()
   const { id } = await params
   const room = await db.room.findUnique({ where: { id }, include: { community: true } })
   if (!room) return notFound("Room not found")
 
+  const body = await req.json().catch(() => ({}))
+  if (body?.action === "leave") {
+    const session = typeof body.sessionId === "string"
+      ? await db.studySession.findFirst({ where: { id: body.sessionId, userId: ctx.userId, roomId: id } })
+      : null
+    if (session) {
+      const finalized = await finalizeSession(session, requestedAt)
+      return ok({ left: true, remaining: listParticipants(id).length, ...finalized })
+    }
+    // Older clients can still clear presence when no live session owns it.
+    const allowance = await db.freeRoomAllowance.findUnique({ where: { userId: ctx.userId } })
+    if (!body.sessionId && allowance?.activeRoomId !== id) {
+      leaveRoom(id, ctx.userId)
+      await db.roomMember.updateMany({
+        where: { roomId: id, userId: ctx.userId, leftAt: null },
+        data: { leftAt: requestedAt },
+      })
+      await db.room.update({ where: { id }, data: { participantCount: listParticipants(id).length } })
+    }
+    return ok({ left: true, remaining: listParticipants(id).length })
+  }
+
   const profile = await db.profile.findUnique({ where: { userId: ctx.userId } })
   if (!profile) return notFound("Profile missing")
-
-  const body = await req.json().catch(() => ({}))
   const member = await db.roomMember.findUnique({
     where: { roomId_userId: { roomId: id, userId: ctx.userId } },
   })
   const role = member?.role ?? "participant"
-
-  if (body?.action === "leave") {
-    const allowance = await db.freeRoomAllowance.findUnique({ where: { userId: ctx.userId } })
-    // A delayed leave from an older tab must never close a newer session in
-    // the same room. New clients send the session id they are closing; old
-    // clients without it can still leave ephemeral presence, but heartbeat
-    // timeout is the safe fallback for allowance finalization.
-    const requestedSessionId = typeof body?.sessionId === "string" ? body.sessionId : null
-    const activeId = allowance?.activeRoomId === id && allowance.activeSessionId === requestedSessionId
-      ? requestedSessionId
-      : null
-    if (activeId) {
-      const user = await db.user.findUnique({ where: { id: ctx.userId }, select: { timezone: true } })
-      await closeSession(activeId, user?.timezone ?? "Asia/Kolkata")
-      await closeActiveLiveRoomSession(ctx.userId)
-    }
-    leaveRoom(id, ctx.userId)
-    await db.roomMember.updateMany({
-      where: { roomId: id, userId: ctx.userId, leftAt: null },
-      data: { leftAt: new Date() },
-    })
-    const remaining = listParticipants(id).length
-    await db.room.update({ where: { id }, data: { participantCount: Math.max(0, remaining) } })
-    return ok({ left: true, remaining })
-  }
 
   if (body?.action === "heartbeat") {
     heartbeat(id, ctx.userId)
@@ -66,6 +64,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const generalStudyRoom = isGeneralStudyRoom(room)
+  if (!room.isLive) return forbidden("This room has ended.", "ROOM_ENDED")
   if (isUnassignedNonGeneralRoom(room)) {
     return forbidden("This room is not assigned to a community.", "ROOM_ACCESS_NOT_CONFIGURED")
   }
@@ -90,25 +89,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       entitlementToResponse(currentEntitlement),
     )
   }
-
-  // ── SILENT STUDY ROOM: micOn is always false ──
-  // The client may send micOn but we force it to false — rooms are silent.
-  const p = joinRoom(id, {
-    userId: ctx.userId,
-    username: profile.username,
-    displayName: profile.displayName,
-    avatarUrl: profile.avatarUrl ?? undefined,
-    micOn: false, // SILENT — no audio publication
-    camOn: body?.camOn ?? false,
-    isSpeaking: false,
-    role: role as any,
-    joinedAt: Date.now(),
-  })
+  if (currentEntitlement.hasActiveSession) {
+    return forbidden("This account is already connected to a live room.", "LIVE_ROOM_ALREADY_ACTIVE")
+  }
 
   // Only verified application presence starts a live study session. Token
   // issuance and room existence are intentionally not time boundaries.
   const previous = await db.studySession.findFirst({ where: { userId: ctx.userId, endedAt: null }, orderBy: { startedAt: "desc" } })
   if (previous) {
+    if (previous.roomId && previous.startedAt >= requestedAt) {
+      return forbidden("This account is already connected to a live room.", "LIVE_ROOM_ALREADY_ACTIVE")
+    }
     const user = await db.user.findUnique({ where: { id: ctx.userId }, select: { timezone: true } })
     await closeSession(previous.id, user?.timezone ?? "Asia/Kolkata")
   }
@@ -120,7 +111,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       communityId: generalStudyRoom ? null : room.communityId,
       mode: "pomodoro",
     },
+  }).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return null
+    throw error
   })
+  if (!session) return forbidden("This account is already connected to a live room.", "LIVE_ROOM_ALREADY_ACTIVE")
   let entitlement: Awaited<ReturnType<typeof beginLiveRoomSession>>
   try {
     // beginLiveRoomSession performs a second check after closing any previous
@@ -129,13 +124,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch (error) {
     if (error instanceof LiveRoomAlreadyActiveError) {
       await db.studySession.deleteMany({ where: { id: session.id, endedAt: null } })
-      leaveRoom(id, ctx.userId)
-      await db.roomMember.updateMany({ where: { roomId: id, userId: ctx.userId, leftAt: null }, data: { leftAt: new Date() } })
       return forbidden("This account is already connected to a live room.", "LIVE_ROOM_ALREADY_ACTIVE")
     }
     if (!(error instanceof FreeAllowanceExhaustedError)) throw error
-    await db.studySession.update({ where: { id: session.id }, data: { endedAt: new Date() } })
-    leaveRoom(id, ctx.userId)
+    await db.studySession.deleteMany({ where: { id: session.id, endedAt: null } })
     await db.roomMember.updateMany({ where: { roomId: id, userId: ctx.userId, leftAt: null }, data: { leftAt: new Date() } })
     await db.room.update({ where: { id }, data: { participantCount: listParticipants(id).length } })
     const current = await canJoinLiveRoom(ctx.userId)
@@ -145,6 +137,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       entitlementToResponse(current.entitlement),
     )
   }
+  const p = joinRoom(id, {
+    userId: ctx.userId,
+    username: profile.username,
+    displayName: profile.displayName,
+    avatarUrl: profile.avatarUrl ?? undefined,
+    micOn: false,
+    camOn: body?.camOn ?? false,
+    isSpeaking: false,
+    role: role as any,
+    joinedAt: Date.now(),
+  })
   await db.roomMember.updateMany({ where: { roomId: id, userId: ctx.userId, leftAt: null }, data: { lastSeenAt: new Date() } })
 
   const count = listParticipants(id).length

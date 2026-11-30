@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { closeSession } from "@/lib/study-session"
 import { isPaidPlanActive } from "@/lib/pricing"
 import { FREE_ROOM_ALLOWANCE_SECONDS, FREE_ROOM_WINDOW_MS } from "@/lib/pricing"
 import { resolveVideoQualityPolicy, videoQualityPolicyToResponse, VideoQualityPolicyResponse } from "@/lib/video-quality"
@@ -16,8 +17,8 @@ export const LIVE_ROOM_HEARTBEAT_TIMEOUT_MS = 45_000
 // without affecting their real entitlement.
 //
 // Key invariants:
-//   - Only ONE active live-room session per user at a time. A new join
-//     auto-closes the previous one first (server-side, idempotent).
+//   - Only ONE active live-room session per user at a time. A join can
+//     reclaim a timed-out session or wait for the existing session to leave.
 //   - Consumed time is computed from server clocks (StudySession.startedAt vs
 //     server now), never from client-submitted durations.
 //   - The 24-hour window resets server-side when now - windowStartedAt >= 24h.
@@ -52,8 +53,8 @@ async function getAllowanceRow(userId: string) {
   const now = new Date()
   let row = await db.freeRoomAllowance.findUnique({ where: { userId } })
   if (!row) {
-    row = await db.freeRoomAllowance.create({ data: { userId } })
-    return row
+    await db.freeRoomAllowance.createMany({ data: { userId }, skipDuplicates: true })
+    return db.freeRoomAllowance.findUniqueOrThrow({ where: { userId } })
   }
   // Reset the rolling 24h window if it has expired.
   if (now.getTime() - row.windowStartedAt.getTime() >= FREE_ROOM_WINDOW_MS) {
@@ -61,15 +62,15 @@ async function getAllowanceRow(userId: string) {
     // appear to have left and would allow another tab to claim the slot. Move
     // the active session's server start to the reset boundary so pre-window
     // usage expires while post-window usage remains billable.
-    const resetAt = new Date(row.windowStartedAt.getTime() + FREE_ROOM_WINDOW_MS)
+    const windowsElapsed = Math.floor((now.getTime() - row.windowStartedAt.getTime()) / FREE_ROOM_WINDOW_MS)
+    const resetAt = new Date(row.windowStartedAt.getTime() + windowsElapsed * FREE_ROOM_WINDOW_MS)
     await db.freeRoomAllowance.updateMany({
-      where: { userId, windowStartedAt: row.windowStartedAt },
+      where: { userId, windowStartedAt: row.windowStartedAt, activeSessionId: row.activeSessionId },
       data: {
         windowStartedAt: resetAt,
         consumedSeconds: 0,
         warningShownAt: null,
         activeSessionStartedAt: row.activeSessionId ? resetAt : null,
-        lastHeartbeatAt: row.activeSessionId ? (row.lastHeartbeatAt && row.lastHeartbeatAt > resetAt ? row.lastHeartbeatAt : resetAt) : null,
       },
     })
     row = (await db.freeRoomAllowance.findUnique({ where: { userId } })) ?? row
@@ -83,7 +84,7 @@ async function getAllowanceRow(userId: string) {
 function liveElapsedSeconds(row: { activeSessionStartedAt: Date | null; lastHeartbeatAt: Date | null }): number {
   if (!row.activeSessionStartedAt) return 0
   const now = new Date()
-  // Cap the elapsed at the last heartbeat + a small grace (10s) so a
+  // Cap the elapsed at the last heartbeat plus the connection timeout so a
   // disconnected client doesn't keep accruing time after they drop. The clean
   // leave path will close the session with the real endedAt. This cap only
   // matters if the client never sent a leave (crash, network loss).
@@ -156,7 +157,6 @@ export async function scheduleFreeAllowanceAfterPaidPlan(userId: string, startsA
       // If the user bought the pass while in a room, bill only the portion
       // after the pass expires when the free window begins.
       activeSessionStartedAt: existing?.activeSessionId ? startsAt : null,
-      lastHeartbeatAt: existing?.activeSessionId ? new Date() : null,
     },
   })
 }
@@ -182,15 +182,20 @@ async function reapStaleLiveRoomSession(userId: string): Promise<void> {
     ? new Date(row.lastHeartbeatAt.getTime() + LIVE_ROOM_HEARTBEAT_TIMEOUT_MS)
     : new Date()
   if (timeoutAt.getTime() >= Date.now()) return
-  await closeActiveLiveRoomSession(userId, timeoutAt)
+  const session = await db.studySession.findUnique({ where: { id: row.activeSessionId } })
+  const endedAt = session?.endedAt ?? timeoutAt
+  try {
+    if (session && !session.endedAt) {
+      const user = await db.user.findUnique({ where: { id: userId }, select: { timezone: true } })
+      await closeSession(session.id, user?.timezone ?? "Asia/Kolkata", endedAt)
+    }
+  } finally {
+    await closeActiveLiveRoomSession(userId, row.activeSessionId, endedAt)
+  }
 }
 
 // ── Public: begin a live-room session for the user. ──
-// Idempotent: if the user already has an active session, it is closed first
-// (server-side) and its consumed time is persisted. This is the single point
-// that accrues time for the previous session when starting a new one, and it
-// prevents multi-tab/multi-room double-counting because only one active
-// session row exists per user.
+// Reject concurrent active sessions and reclaim timed-out sessions before joining.
 //
 // `studySessionId` is the StudySession.id created by /api/study/sessions.
 // `roomId` is the room being joined.
@@ -257,35 +262,31 @@ export class LiveRoomAlreadyActiveError extends Error {
 // Accrues the elapsed time into consumedSeconds. Idempotent: safe to call when
 // there is no active session. Returns the accrued seconds (0 if no session).
 //
-// This is the single source of truth for "the user stopped being in a live
-// room." Called by: token endpoint (when starting a new session), leave-room
-// flow, heartbeat (when it detects exhaustion), presence-leave, and the
-// study-session stop route.
-export async function closeActiveLiveRoomSession(userId: string, endedAt?: Date): Promise<number> {
-  const row = await getAllowanceRow(userId)
-  if (!row.activeSessionStartedAt) return 0
-  const end = endedAt ?? new Date()
-  // Callers that are handling a lost connection pass an explicit timeoutAt
-  // calculated from the last heartbeat. Clean leave/stop calls omit it and
-  // must receive the full server-measured session duration; capping every
-  // close at lastHeartbeatAt would charge only a few seconds on reload.
-  const cappedEnd = end
-  const elapsed = Math.max(0, Math.floor((cappedEnd.getTime() - row.activeSessionStartedAt!.getTime()) / 1000))
-  // Cap the accrued time so a session that ran past 0 still only counts up to
-  // the allowance (prevents negative remaining if the client was slow to leave).
-  const remainingBefore = Math.max(0, FREE_ROOM_ALLOWANCE_SECONDS - row.consumedSeconds)
-  const accrual = Math.min(elapsed, remainingBefore)
-  const closed = await db.freeRoomAllowance.updateMany({
-    where: { userId, activeSessionId: row.activeSessionId, activeSessionStartedAt: { not: null } },
-    data: {
-      consumedSeconds: { increment: accrual },
-      activeSessionStartedAt: null,
-      activeSessionId: null,
-      activeRoomId: null,
-      lastHeartbeatAt: null,
-    },
-  })
-  return closed.count ? accrual : 0
+// Round a completed session up to the next second so repeated short joins
+// still spend time from the global allowance.
+export async function closeActiveLiveRoomSession(userId: string, sessionId: string, endedAt: Date): Promise<number> {
+  for (;;) {
+    const row = await getAllowanceRow(userId)
+    if (row.activeSessionId !== sessionId || !row.activeSessionStartedAt) return 0
+    const timeoutAt = row.lastHeartbeatAt ? row.lastHeartbeatAt.getTime() + LIVE_ROOM_HEARTBEAT_TIMEOUT_MS : Infinity
+    const cappedEnd = Math.min(endedAt.getTime(), timeoutAt)
+    const elapsed = Math.max(0, Math.ceil((cappedEnd - row.activeSessionStartedAt.getTime()) / 1000))
+    const remainingBefore = Math.max(0, FREE_ROOM_ALLOWANCE_SECONDS - row.consumedSeconds)
+    const accrual = Math.min(elapsed, remainingBefore)
+    const closed = await db.freeRoomAllowance.updateMany({
+      where: { userId, activeSessionId: sessionId, activeSessionStartedAt: row.activeSessionStartedAt },
+      data: {
+        consumedSeconds: { increment: accrual },
+        activeSessionStartedAt: null,
+        activeSessionId: null,
+        activeRoomId: null,
+        lastHeartbeatAt: null,
+      },
+    })
+    if (closed.count) return accrual
+    // A window reset can change the active start while a leave is in flight.
+    // Re-read it and close only if this session still owns the slot.
+  }
 }
 
 // ── Public: record a heartbeat from the client while in a room. ──
@@ -293,9 +294,9 @@ export async function closeActiveLiveRoomSession(userId: string, endedAt?: Date)
 // lastHeartbeatAt so the live-elapsed cap stays accurate. The heartbeat also
 // returns the current entitlement so the client can detect exhaustion and
 // disconnect itself.
-export async function heartbeatLiveRoomSession(userId: string, roomId: string): Promise<Entitlement> {
+export async function heartbeatLiveRoomSession(userId: string, roomId: string, sessionId: string): Promise<Entitlement> {
   await db.freeRoomAllowance.updateMany({
-    where: { userId, activeSessionId: { not: null }, activeRoomId: roomId },
+    where: { userId, activeSessionId: sessionId, activeRoomId: roomId },
     data: { lastHeartbeatAt: new Date() },
   })
   return getEntitlement(userId)

@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Avatar, LiveDot, formatMinutes } from "@/components/app/brand"
 import { Link, useRouter } from "@/lib/router"
-import { ArrowLeft, Users, Video, Check, LogOut, Plus, Home } from "lucide-react"
+import { ArrowLeft, Users, Video, Check, LogOut, Plus, CalendarClock, Clock3 } from "lucide-react"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth-context"
 
@@ -17,6 +17,11 @@ export function CommunityDetailView({ slug }: { slug: string }) {
   const { data, isLoading } = useQuery({
     queryKey: ["community", slug],
     queryFn: () => api.get<{ community: any; rooms: any[]; membership: any }>(`/communities/${slug}`),
+  })
+  const { data: scheduledData } = useQuery({
+    queryKey: ["scheduled-sessions", slug],
+    queryFn: () => api.get<{ sessions: any[] }>("/scheduled-sessions", { communitySlug: slug }),
+    refetchInterval: 30_000,
   })
 
   const joinMut = useMutation({
@@ -35,6 +40,7 @@ export function CommunityDetailView({ slug }: { slug: string }) {
   const isMember = Boolean(membership)
   const liveRooms = rooms.filter((r: any) => r.isLive)
   const upcoming = rooms.filter((r: any) => !r.isLive)
+  const scheduledSessions = scheduledData?.sessions ?? []
 
   return (
     <div className="pb-24 md:pb-8">
@@ -80,6 +86,8 @@ export function CommunityDetailView({ slug }: { slug: string }) {
           </CardContent>
         </Card>
 
+        <ScheduledSessions sessions={scheduledSessions} isMember={isMember} onChanged={() => qc.invalidateQueries({ queryKey: ["scheduled-sessions", slug] })} />
+
         <div className="mt-6 flex items-center justify-between">
           <h2 className="text-lg font-semibold">Live study rooms</h2>
           {isMember && (
@@ -107,6 +115,68 @@ export function CommunityDetailView({ slug }: { slug: string }) {
         )}
       </div>
     </div>
+  )
+}
+
+function ScheduledSessions({ sessions, isMember, onChanged }: { sessions: any[]; isMember: boolean; onChanged: () => void }) {
+  const { navigate } = useRouter()
+  const intentMut = useMutation({
+    mutationFn: ({ id, joining }: { id: string; joining: boolean }) => joining
+      ? api.del(`/scheduled-sessions/${id}/intent`)
+      : api.post(`/scheduled-sessions/${id}/intent`),
+    onSuccess: onChanged,
+    onError: (e: any) => toast.error(e?.message || "Could not update your plan"),
+  })
+
+  if (sessions.length === 0) return null
+  return (
+    <section className="mt-8">
+      <div className="flex items-center gap-2 mb-3">
+        <CalendarClock className="size-4 text-brand-emerald" />
+        <h2 className="text-lg font-semibold">Upcoming sessions</h2>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {sessions.map((session: any) => {
+          const live = session.status === "LIVE"
+          const start = new Date(session.startsAt)
+          return (
+            <Card key={session.id}>
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="font-semibold truncate">{session.title}</h3>
+                      {live && <LiveDot label="LIVE" />}
+                    </div>
+                    {(session.examLabel || session.targetYear) && (
+                      <p className="text-xs text-muted-foreground mt-1">{session.examLabel || session.community.examGoal}{session.targetYear ? ` ${session.targetYear}` : ""}</p>
+                    )}
+                  </div>
+                  <Clock3 className="size-4 text-muted-foreground shrink-0" />
+                </div>
+                <p className="mt-3 text-sm text-muted-foreground">
+                  {start.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })} · {session.expectedDurationMin} min
+                </p>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span>Live now: {session.liveParticipantCount}</span>
+                  <span>Planning to join: {session.planningParticipantCount}</span>
+                </div>
+                <div className="mt-4 flex gap-2">
+                  {live ? (
+                    <Button className="flex-1" onClick={() => navigate(`/rooms/${session.roomId}`)}>Join session</Button>
+                  ) : (
+                    <Button variant={session.isJoining ? "secondary" : "default"} className="flex-1" disabled={!isMember || intentMut.isPending} onClick={() => intentMut.mutate({ id: session.id, joining: session.isJoining })}>
+                      {session.isJoining ? "Planning to join" : "I'm joining"}
+                    </Button>
+                  )}
+                </div>
+                {!isMember && <p className="mt-2 text-[11px] text-muted-foreground">Join this community to plan for the session.</p>}
+              </CardContent>
+            </Card>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 

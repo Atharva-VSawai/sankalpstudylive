@@ -27,7 +27,7 @@ export function setToken(t: string | null) {
 
 async function request<T = any>(
   path: string,
-  opts: { method?: string; body?: any; query?: Record<string, any> } = {}
+  opts: { method?: string; body?: any; query?: Record<string, any>; keepalive?: boolean; signal?: AbortSignal } = {}
 ): Promise<T> {
   const { method = "GET", body, query } = opts
   let url = `/api${path}`
@@ -46,6 +46,8 @@ async function request<T = any>(
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
+    keepalive: opts.keepalive,
+    signal: opts.signal,
   })
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
@@ -59,7 +61,8 @@ async function request<T = any>(
 
 export const api = {
   get: <T = any>(path: string, query?: Record<string, any>) => request<T>(path, { method: "GET", query }),
-  post: <T = any>(path: string, body?: any) => request<T>(path, { method: "POST", body }),
+  post: <T = any>(path: string, body?: any, options?: { keepalive?: boolean; signal?: AbortSignal }) =>
+    request<T>(path, { method: "POST", body, ...options }),
   patch: <T = any>(path: string, body?: any) => request<T>(path, { method: "PATCH", body }),
   put: <T = any>(path: string, body?: any) => request<T>(path, { method: "PUT", body }),
   del: <T = any>(path: string, body?: any) => request<T>(path, { method: "DELETE", body }),

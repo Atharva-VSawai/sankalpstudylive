@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Sankalp",
+    "slug": "sankalp",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "sankalp",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.sankalp.study",
+      "adaptiveIcon": { "foregroundImage": "../public/branding/icon-512.png", "backgroundColor": "#071411" },
+      "permissions": ["CAMERA"]
+    },
+    "plugins": ["expo-router", "expo-secure-store", ["expo-camera", { "cameraPermission": "Sankalp uses your camera for optional study timelapses and LiveKit rooms." }], ["expo-image-picker", { "photosPermission": "Sankalp uses your photos for your profile picture." }]],
+    "extra": { "router": { "origin": false } }
+  }
+}

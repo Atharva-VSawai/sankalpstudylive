@@ -1,21 +1,17 @@
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
+import { ALLOWED_TYPES, parseNotificationPreferences } from "@/lib/notification-preferences"
 import { ok, unauthorized, badRequest, getAuth } from "@/lib/api"
 
 // GET /api/notifications/preferences — returns the user's notif prefs map
 // PUT /api/notifications/preferences — set prefs { type: bool, ... }
 // Only creates notifications server-side for types the user has enabled.
 
-const ALLOWED_TYPES = [
-  "friend_request", "friend_accept", "badge_earned", "goal_completed",
-  "streak_milestone", "room_invite", "report_update", "system",
-]
-
 export async function GET(req: NextRequest) {
   const ctx = await getAuth(req)
   if (!ctx) return unauthorized()
   const profile = await db.profile.findUnique({ where: { userId: ctx.userId }, select: { notifPrefs: true } })
-  const prefs = safeParse(profile?.notifPrefs ?? "{}")
+  const prefs = parseNotificationPreferences(profile?.notifPrefs ?? "{}")
   // Normalize: every allowed type defaults to true if missing
   const normalized: Record<string, boolean> = {}
   for (const t of ALLOWED_TYPES) normalized[t] = prefs[t] !== false
@@ -41,7 +37,7 @@ export async function PUT(req: NextRequest) {
   }
 
   const profile = await db.profile.findUnique({ where: { userId: ctx.userId }, select: { notifPrefs: true } })
-  const current = safeParse(profile?.notifPrefs ?? "{}")
+  const current = parseNotificationPreferences(profile?.notifPrefs ?? "{}")
   const merged = { ...current, ...next }
   await db.profile.update({ where: { userId: ctx.userId }, data: { notifPrefs: JSON.stringify(merged) } })
 
@@ -49,16 +45,4 @@ export async function PUT(req: NextRequest) {
   const normalized: Record<string, boolean> = {}
   for (const t of ALLOWED_TYPES) normalized[t] = merged[t] !== false
   return ok({ preferences: normalized })
-}
-
-function safeParse(s: string): Record<string, boolean> {
-  try { const v = JSON.parse(s); return typeof v === "object" && v ? v : {} } catch { return {} }
-}
-
-// Helper for other routes: should we create a notification of this type for this user?
-export async function isNotifEnabled(userId: string, type: string): Promise<boolean> {
-  if (!ALLOWED_TYPES.includes(type)) return true
-  const profile = await db.profile.findUnique({ where: { userId }, select: { notifPrefs: true } })
-  const prefs = safeParse(profile?.notifPrefs ?? "{}")
-  return prefs[type] !== false
 }

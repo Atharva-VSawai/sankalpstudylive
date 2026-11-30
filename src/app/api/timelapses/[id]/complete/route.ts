@@ -60,7 +60,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   let width: number | null = null
   let height: number | null = null
   try {
-    const form = await req.formData()
+    // Next's bundled request type can resolve FormData to the legacy Node
+    // shape, which omits the Web API accessors. The runtime value is the
+    // standard multipart FormData returned by NextRequest.
+    const form = (await req.formData()) as unknown as globalThis.FormData
     const videoFile = form.get("video")
     const thumbFile = form.get("thumb")
     const widthValue = Number(form.get("width"))

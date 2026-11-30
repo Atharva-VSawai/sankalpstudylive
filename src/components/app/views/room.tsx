@@ -34,8 +34,17 @@ function fmt(totalSeconds: number): string {
   return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`
 }
 
+function leaveLiveRoom(roomId: string, sessionId: string, signal?: AbortSignal) {
+  return api.post<{ durationMin?: number }>(
+    "/rooms/" + roomId + "/presence",
+    { action: "leave", sessionId },
+    { keepalive: true, signal },
+  )
+}
+
 export function RoomView({ id }: { id: string }) {
   const { me } = useAuth()
+  const userId = me?.id
   const { navigate } = useRouter()
   const qc = useQueryClient()
 
@@ -49,9 +58,7 @@ export function RoomView({ id }: { id: string }) {
   const [participants, setParticipants] = useState<Participant[]>([])
   const [connectionState, setConnectionState] = useState<ConnectionState>(ConnectionState.Disconnected)
   const [camOn, setCamOn] = useState(false)
-  const [left, setLeft] = useState(false)
   const [finalizing, setFinalizing] = useState(false)
-  const [finalizeError, setFinalizeError] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [showAmbient, setShowAmbient] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -59,6 +66,7 @@ export function RoomView({ id }: { id: string }) {
   const lkRoomRef = useRef<Room | null>(null)
   const sessionIdRef = useRef<string | null>(null)
   const heartbeatRef = useRef<any>(null)
+  const checkAllowanceRef = useRef<(() => Promise<void>) | null>(null)
   const qualityReassertRef = useRef<any>(null)
   const cleanupStartedRef = useRef(false)
   const connectionAttemptRef = useRef(0)
@@ -81,11 +89,7 @@ export function RoomView({ id }: { id: string }) {
     videoQuality: ClientVideoPolicy
   }
   const [entitlement, setEntitlement] = useState<Ent | null>(null)
-  // Local tick: decremented every second for smooth display. Re-synced to the
-  // server value on every heartbeat (every 20s). If a user manipulates this in
-  // DevTools, the next heartbeat overwrites it AND the server still enforces
-  // the real remaining via the token/heartbeat endpoints.
-  const [displayedFreeSeconds, setDisplayedFreeSeconds] = useState<number | null>(null)
+  const [freeTimeEndsAt, setFreeTimeEndsAt] = useState<number | null>(null)
   const [exhausted, setExhausted] = useState(false)
   const [showWarning, setShowWarning] = useState(false)
   const warningShownRef = useRef(false)
@@ -130,6 +134,7 @@ export function RoomView({ id }: { id: string }) {
   const [endsAt, setEndsAt] = useState<number | null>(null)
   const [pausedRemaining, setPausedRemaining] = useState<number | null>(null)
   const [now, setNow] = useState(Date.now())
+  const displayedFreeSeconds = freeTimeEndsAt === null ? null : Math.max(0, Math.ceil((freeTimeEndsAt - now) / 1000))
 
   // The settings query resolves after the first render. Apply the persisted
   // config once it arrives so the timer never silently stays on the fallback
@@ -143,7 +148,7 @@ export function RoomView({ id }: { id: string }) {
     // The room metadata query and the LiveKit token request are independent.
     // Start the media connection as soon as auth is ready instead of waiting
     // for the decorative room-details request to finish.
-    if (!me) return
+    if (!userId) return
     // React Strict Mode intentionally runs an effect cleanup/setup cycle in
     // development. Reset the per-room guard on the real setup so that the
     // later Back/Leave/End action cannot be mistaken for that probe cleanup.
@@ -169,12 +174,8 @@ export function RoomView({ id }: { id: string }) {
         }
         const tokenRes = await api.post<TokenRes>("/rooms/" + id + "/token", {})
 
-        // Seed the entitlement + local countdown from the SERVER value.
+        if (!isActiveAttempt()) return
         setEntitlement(tokenRes.entitlement)
-        if (!tokenRes.hasPaidPlan) {
-          setDisplayedFreeSeconds(tokenRes.entitlement.remainingFreeSeconds)
-          warningShownRef.current = tokenRes.entitlement.warningShown
-        }
         // The server-authoritative video-quality policy. The client applies
         // these caps via LiveKit APIs; a malicious client that changes these
         // values in DevTools only affects LOCAL display quality/bandwidth,
@@ -231,13 +232,17 @@ export function RoomView({ id }: { id: string }) {
           reassertRemoteQualityCap(pub as unknown as RemoteTrackPublication, policy)
         })
         lkRoom.on(RoomEvent.ConnectionStateChanged, (state) => {
+          if (!isActiveAttempt()) return
           setConnectionState(state)
-          if (state === ConnectionState.Disconnected) {
-            // End study session (accrues live-room time server-side)
-            if (!cleanupStartedRef.current && sessionIdRef.current) {
-              api.post("/study/sessions/" + sessionIdRef.current + "/stop").catch(() => {})
-              sessionIdRef.current = null
-            }
+          if (state === ConnectionState.Disconnected && sessionIdRef.current) {
+            const sessionId = sessionIdRef.current
+            clearInterval(heartbeatRef.current)
+            clearInterval(qualityReassertRef.current)
+            setFreeTimeEndsAt(null)
+            setError("Disconnected from the room.")
+            void leaveLiveRoom(id, sessionId).then(() => {
+              if (sessionIdRef.current === sessionId) sessionIdRef.current = null
+            }).catch(() => {})
           }
         })
         lkRoom.on(RoomEvent.Reconnecting, () => setConnectionState(ConnectionState.Reconnecting))
@@ -260,16 +265,18 @@ export function RoomView({ id }: { id: string }) {
         // LiveKit connection. This is bookkeeping only: it must not delay
         // participant listeners or the first video frame.
         const presenceRes = await api.post<{ sessionId: string; entitlement: Ent }>("/rooms/" + id + "/presence", { camOn: false })
-        if (!isActiveAttempt()) {
+        if (!isActiveAttempt() || lkRoom.state === ConnectionState.Disconnected) {
           // Close only this stale attempt's session. A participant-wide leave
           // here could accidentally remove a newer connection for the same user.
-          api.post("/study/sessions/" + presenceRes.sessionId + "/stop").catch(() => {})
+          void leaveLiveRoom(id, presenceRes.sessionId).catch(() => {})
           lkRoom.disconnect()
           return
         }
         sessionIdRef.current = presenceRes.sessionId
         timelapseStudySessionIdRef.current = presenceRes.sessionId
         setEntitlement(presenceRes.entitlement)
+        warningShownRef.current = presenceRes.entitlement.warningShown
+        setFreeTimeEndsAt(presenceRes.entitlement.isPaid ? null : Date.now() + presenceRes.entitlement.remainingFreeSeconds * 1000)
 
         // ── Periodic quality-cap re-assertion (every 3s) ──
         // Defense-in-depth against Adaptive Stream silently overriding the cap.
@@ -303,35 +310,44 @@ export function RoomView({ id }: { id: string }) {
         // If the server reports exhausted=true (free allowance hit 0), the
         // client disconnects from LiveKit and shows the purchase screen — this
         // is the server-authoritative "00:00 closes the room" enforcement.
-        heartbeatRef.current = setInterval(async () => {
+        let checking = false
+        const checkAllowance = async () => {
+          if (checking || !isActiveAttempt() || sessionIdRef.current !== presenceRes.sessionId) return
+          checking = true
           try {
-            const hb = await api.post<{ exhausted?: boolean } & Ent>("/rooms/" + id + "/heartbeat", { sessionId: sessionIdRef.current })
+            const hb = await api.post<{ exhausted?: boolean; timedOut?: boolean } & Ent>(
+              "/rooms/" + id + "/heartbeat", { sessionId: presenceRes.sessionId },
+            )
+            if (!isActiveAttempt() || sessionIdRef.current !== presenceRes.sessionId) return
             setEntitlement(hb)
-            if (!hb.isPaid) {
-              setDisplayedFreeSeconds(hb.remainingFreeSeconds)
+            if (hb.exhausted || hb.timedOut) {
+              sessionIdRef.current = null
+              clearInterval(heartbeatRef.current)
+              clearInterval(qualityReassertRef.current)
+              setFreeTimeEndsAt(null)
+              setExhausted(!!hb.exhausted)
+              if (!hb.exhausted) setError("Connection timed out. Rejoin to continue.")
+              void lkRoom.disconnect()
+              return
             }
-            if (hb.exhausted) {
-              // Server says the free allowance is exhausted. Close the room.
-              setExhausted(true)
-              if (lkRoomRef.current) {
-                lkRoomRef.current.disconnect()
-                lkRoomRef.current = null
-              }
-              if (heartbeatRef.current) clearInterval(heartbeatRef.current)
-              if (qualityReassertRef.current) clearInterval(qualityReassertRef.current)
-              if (sessionIdRef.current) {
-                api.post("/study/sessions/" + sessionIdRef.current + "/stop").catch(() => {})
-                sessionIdRef.current = null
-              }
+            setFreeTimeEndsAt(hb.isPaid ? null : Date.now() + hb.remainingFreeSeconds * 1000)
+          } catch (error: any) {
+            if (isActiveAttempt() && sessionIdRef.current === presenceRes.sessionId && error?.code === "NOT_IN_ROOM") {
+              void lkRoom.disconnect()
             }
-          } catch {}
-        }, 20000)
+          } finally {
+            checking = false
+          }
+        }
+        checkAllowanceRef.current = checkAllowance
+        heartbeatRef.current = setInterval(checkAllowance, 20000)
 
         toast.success("Connected to study room")
       } catch (e: any) {
         // Ignore failures from stale attempts during a route/auth remount.
         // Only the currently active connection may update the error banner.
         if (!isActiveAttempt()) return
+        void lkRoomRef.current?.disconnect()
         if (e?.code === "FREE_ALLOWANCE_EXHAUSTED") {
           toast.error("Your 30 free minutes are over. Get a pass to join live rooms.")
           setExhausted(true)
@@ -353,35 +369,22 @@ export function RoomView({ id }: { id: string }) {
       }
       if (heartbeatRef.current) clearInterval(heartbeatRef.current)
       if (qualityReassertRef.current) clearInterval(qualityReassertRef.current)
+      checkAllowanceRef.current = null
       const sessionId = sessionIdRef.current
       sessionIdRef.current = null
-      if (sessionId) {
-        api.post("/study/sessions/" + sessionId + "/stop").catch(() => {})
-      }
-      api.post("/rooms/" + id + "/presence", { action: "leave", sessionId }).catch(() => {})
+      if (sessionId) void leaveLiveRoom(id, sessionId).catch(() => {})
     }
-  }, [me, id])
+  }, [userId, id])
 
   // ── Cleanup on unmount ──
   useEffect(() => {
     const onUnload = () => {
-      if (lkRoomRef.current) lkRoomRef.current.disconnect()
-      // A normal fetch can be cancelled during tab close. Keepalive preserves
-      // the authenticated server leave request long enough to remove presence
-      // and close the active study session.
-      const token = getToken()
-      fetch("/api/rooms/" + id + "/presence", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ action: "leave", sessionId: sessionIdRef.current }),
-        keepalive: true,
-      }).catch(() => {})
+      const sessionId = sessionIdRef.current
+      if (sessionId) void leaveLiveRoom(id, sessionId).catch(() => {})
+      void lkRoomRef.current?.disconnect()
     }
-    window.addEventListener("beforeunload", onUnload)
-    return () => window.removeEventListener("beforeunload", onUnload)
+    window.addEventListener("pagehide", onUnload)
+    return () => window.removeEventListener("pagehide", onUnload)
   }, [id])
 
   // ── Tick for Pomodoro display ──
@@ -389,19 +392,6 @@ export function RoomView({ id }: { id: string }) {
     const i = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(i)
   }, [])
-
-  // ── Free-allowance countdown tick (visual only, server is authoritative) ──
-  // Decrements the displayed seconds every 1s for smooth UX. The server value
-  // (from the heartbeat every 20s) overwrites this, so manipulating it in
-  // DevTools has no effect on the real entitlement.
-  useEffect(() => {
-    if (entitlement?.isPaid) return
-    if (displayedFreeSeconds === null) return
-    const i = setInterval(() => {
-      setDisplayedFreeSeconds((s) => (s === null ? s : Math.max(0, s - 1)))
-    }, 1000)
-    return () => clearInterval(i)
-  }, [entitlement?.isPaid, displayedFreeSeconds === null])
 
   // ── 5-minute warning (shown ONCE per allowance window) ──
   // Triggers when the displayed countdown crosses 5:00 and the server hasn't
@@ -437,16 +427,9 @@ export function RoomView({ id }: { id: string }) {
     }
   }, [entitlement, displayedFreeSeconds]) // re-check on the 1s countdown tick
 
-  // ── At 00:00, flag exhausted so the purchase overlay shows ──
-  // The heartbeat server-side enforcement (exhausted=true) is the real close;
-  // this local check just shows the overlay immediately without waiting up to
-  // 20s for the next heartbeat.
   useEffect(() => {
-    if (!entitlement || entitlement.isPaid) return
-    if (displayedFreeSeconds === 0 && !exhausted) {
-      setExhausted(true)
-    }
-  }, [displayedFreeSeconds, entitlement, exhausted])
+    if (displayedFreeSeconds === 0) void checkAllowanceRef.current?.()
+  }, [displayedFreeSeconds])
 
   // ── Timelapse: upload the finalized blob (background, post-exit) ──
   const uploadTimelapse = useCallback(async (video: Blob, thumb: Blob | null, width: number, height: number) => {
@@ -559,46 +542,37 @@ export function RoomView({ id }: { id: string }) {
 
   // ── Leave room ──
   const leave = useCallback(async () => {
-    if (cleanupStartedRef.current || finalizing) return
-    const sessionId = sessionIdRef.current
-    if (!sessionId) {
-      setFinalizeError("There is no active study session to finalize. Please reload and try again.")
-      return
-    }
+    if (cleanupStartedRef.current) return
     cleanupStartedRef.current = true
-    setFinalizing(true)
-    setFinalizeError(null)
+    const attempt = connectionAttemptRef.current
+    const sessionId = sessionIdRef.current
+    clearInterval(heartbeatRef.current)
+    clearInterval(qualityReassertRef.current)
+    setFreeTimeEndsAt(null)
+    void finalizeTimelapseAndUpload()
+    void lkRoomRef.current?.disconnect()
+    lkRoomRef.current = null
+    let summaryId: string | null = null
     try {
-      // Timelapse encoding/upload is deliberately detached from the exit path.
-      // Session finalization is the only prerequisite for the summary and
-      // continues in the background while the summary page loads.
-      void finalizeTimelapseAndUpload()
-      const stopRequest = api.post("/study/sessions/" + sessionId + "/stop")
-      sessionIdRef.current = null
-      setLeft(true)
-      if (lkRoomRef.current) {
-        lkRoomRef.current.disconnect()
-        lkRoomRef.current = null
+      if (sessionId) {
+        setFinalizing(true)
+        const result = await leaveLiveRoom(id, sessionId, AbortSignal.timeout(8000))
+        if (sessionIdRef.current === sessionId) sessionIdRef.current = null
+        if (result.durationMin && result.durationMin > 0) summaryId = sessionId
       }
-      if (heartbeatRef.current) clearInterval(heartbeatRef.current)
-      if (qualityReassertRef.current) clearInterval(qualityReassertRef.current)
-      // Keep presence cleanup tied to the same server finalization request,
-      // but do not hold the user in the room while either request completes.
-      void stopRequest
-        .then(() => api.post("/rooms/" + id + "/presence", { action: "leave", sessionId }))
-        .catch(() => {})
-      qc.invalidateQueries({ queryKey: ["rooms"] })
-      navigate("/session-summary/" + sessionId)
-    } catch (e: any) {
-      // Keep the session id so retry can safely finish the same row. The stop
-      // endpoint is idempotent and prevents duplicate XP/time accounting.
-      cleanupStartedRef.current = false
-      setFinalizeError(e?.message || "Could not save this session. Please retry.")
-      toast.error(e?.message || "Could not save this session. Please retry.")
+    } catch {
+      if (connectionAttemptRef.current === attempt) {
+        toast.error("You left the room. We couldn't confirm that the session was saved.")
+      }
     } finally {
-      setFinalizing(false)
+      void qc.invalidateQueries({ queryKey: ["rooms"] })
+      void qc.invalidateQueries({ queryKey: ["room-usage"] })
+      if (connectionAttemptRef.current === attempt) {
+        setFinalizing(false)
+        navigate(summaryId ? "/session-summary/" + summaryId : "/rooms")
+      }
     }
-  }, [id, navigate, qc, finalizeTimelapseAndUpload, finalizing])
+  }, [id, navigate, qc, finalizeTimelapseAndUpload])
 
   const canEndRoom = room?.owner?.id === me?.id || me?.role === "admin" || me?.role === "moderator"
   const endRoom = useCallback(() => {
@@ -672,23 +646,14 @@ export function RoomView({ id }: { id: string }) {
   const mm = String(Math.floor(remainingMs / 60000)).padStart(2, "0")
   const ss = String(Math.floor((remainingMs % 60000) / 1000)).padStart(2, "0")
 
-  const startFocus = async () => {
-    if (!sessionIdRef.current) {
-      try {
-        const res = await api.post<{ sessionId: string }>("/study/sessions", { roomId: id, communityId: room?.community?.id, mode: "pomodoro" })
-        sessionIdRef.current = res.sessionId
-      } catch (e: any) {
-        toast.error(e.message || "Failed to start study session")
-        return
-      }
-    }
+  const startFocus = () => {
     setPomoState("focusing")
     setEndsAt(Date.now() + config.focusMin * 60_000)
     setPausedRemaining(null)
   }
   const pause = () => { if (endsAt) setPausedRemaining(Math.max(0, endsAt - Date.now())); setPomoState("paused"); setEndsAt(null) }
   const resume = () => { if (pausedRemaining && pausedRemaining > 0) { setEndsAt(Date.now() + pausedRemaining); setPomoState("focusing"); setPausedRemaining(null) } else startFocus() }
-  const reset = async () => { setPomoState("ready"); setEndsAt(null); setPausedRemaining(null); setCompletedRounds(0); if (sessionIdRef.current) { try { await api.post("/study/sessions/" + sessionIdRef.current + "/stop") } catch {}; sessionIdRef.current = null } }
+  const reset = () => { setPomoState("ready"); setEndsAt(null); setPausedRemaining(null); setCompletedRounds(0) }
   const skipBreak = () => { setPomoState("ready"); setEndsAt(null); setPausedRemaining(null) }
 
   // ── Pomodoro: auto-transition on zero ──
@@ -713,7 +678,6 @@ export function RoomView({ id }: { id: string }) {
 
   if (isLoading) return <div className="p-10 text-center text-muted-foreground">Loading room…</div>
   if (!room) return <div className="p-10 text-center text-muted-foreground">Room not found. <Link className="text-brand-emerald" to="/rooms">Back to rooms</Link></div>
-  if (left) return null
 
   const count = participants.length
   const isConnected = connectionState === ConnectionState.Connected || connectionState === ConnectionState.Reconnecting
@@ -832,7 +796,7 @@ export function RoomView({ id }: { id: string }) {
           <ControlBtn active={showAmbient} onClick={() => setShowAmbient(!showAmbient)} on={<Headphones className="size-5" />} off={<Headphones className="size-5" />} label="Ambient" />
           <button onClick={leave} disabled={finalizing} className="inline-flex items-center justify-center size-11 rounded-full bg-destructive text-white hover:bg-destructive/90 transition-colors disabled:cursor-wait disabled:opacity-60" title="End Session" aria-label="End Session"><PhoneOff className="size-5" /></button>
         </div>
-        {(finalizing || finalizeError) && <div className="flex flex-col items-center gap-2 border-t px-4 py-3 text-center text-sm"><div className="flex items-center gap-2 text-muted-foreground">{finalizing && <Loader2 className="size-4 animate-spin" />}{finalizing ? "Saving your session…" : "Your session was not saved yet."}</div>{finalizeError && <><p className="text-destructive">{finalizeError}</p><button onClick={leave} className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent">Retry finalization</button></>}</div>}
+        {finalizing && <div role="status" className="flex items-center justify-center gap-2 border-t px-4 py-3 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Saving your session…</div>}
       </div>
 
       {/* ── Ambient sounds popover ── */}

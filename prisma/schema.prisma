@@ -34,6 +34,8 @@ model User {
   memberships    CommunityMember[]
   ownedRooms     Room[]         @relation("OwnedRooms")
   roomMemberships RoomMember[]
+  scheduledSessionsCreated ScheduledSession[] @relation("ScheduledSessionCreator")
+  scheduledSessionIntents ScheduledSessionParticipant[]
   studySessions  StudySession[]
   timelapses     Timelapse[]
   dailyGoals     DailyGoal[]
@@ -130,6 +132,7 @@ model Community {
   members     CommunityMember[]
   rooms       Room[]
   studySessions StudySession[]
+  scheduledSessions ScheduledSession[]
 
   @@index([examGoal])
   @@index([isFeatured])
@@ -181,11 +184,53 @@ model Room {
   members       RoomMember[]
   messages      RoomMessage[]
   studySessions StudySession[]
+  scheduledSessions ScheduledSession[]
 
   @@index([communityId])
   @@index([isLive])
   @@index([isListed])
   @@index([ownerId])
+}
+
+// Scheduled accountability sessions sit on top of existing communities and
+// live rooms. They never create StudySession rows; verified study time still
+// begins only through the existing room presence admission flow.
+model ScheduledSession {
+  id            String   @id @default(cuid())
+  communityId   String
+  roomId        String
+  creatorId     String
+  title         String
+  description   String?
+  examLabel     String?
+  targetYear    Int?
+  startsAt      DateTime
+  expectedDurationMin Int
+  status        String   @default("SCHEDULED") // SCHEDULED | LIVE | COMPLETED | CANCELLED
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  community     Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  room          Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  creator       User      @relation("ScheduledSessionCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  participants  ScheduledSessionParticipant[]
+
+  @@index([communityId, startsAt])
+  @@index([roomId])
+  @@index([status, startsAt])
+}
+
+model ScheduledSessionParticipant {
+  id          String   @id @default(cuid())
+  sessionId   String
+  userId      String
+  createdAt   DateTime @default(now())
+
+  session     ScheduledSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+  @@index([userId])
 }
 
 model RoomMember {

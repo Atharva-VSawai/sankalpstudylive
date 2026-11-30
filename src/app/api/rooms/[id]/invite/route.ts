@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, unauthorized, notFound, badRequest, forbidden, getAuth } from "@/lib/api"
-import { isNotifEnabled } from "@/app/api/notifications/preferences/route"
+import { isNotifEnabled } from "@/lib/notification-preferences"
 
 // POST /api/rooms/[id]/invite
 // Invite a friend (by username) to a room. Creates a room_invite notification

@@ -55,4 +55,15 @@ server.log
 \.env
 upload
 *.log
-worklog.md
+# Local tooling and release artifacts
+/.agents/
+/.idea/
+/skills-lock.json
+/audit-output/
+/builds/
+/tool-results/
+*.apk
+*.aab
+*.keystore
+*.jks
+!.env.example

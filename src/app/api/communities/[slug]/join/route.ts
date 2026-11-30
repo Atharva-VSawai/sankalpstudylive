@@ -19,7 +19,7 @@ import { ok, notFound, unauthorized, badRequest, forbidden, getAuth } from "@/li
 // join exactly one more later. The leave endpoint removes a membership, which
 // frees up a slot.
 
-export const MAX_COMMUNITY_MEMBERSHIPS = 2
+const MAX_COMMUNITY_MEMBERSHIPS = 2
 
 // POST /api/communities/[slug]/join
 export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
