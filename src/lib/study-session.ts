@@ -1,9 +1,18 @@
 import { db } from "@/lib/db"
+import type { StudySession } from "@prisma/client"
 import { isNotifEnabled } from "@/lib/notification-preferences"
 import { trackEvent, MAX_SESSION_MIN, XP_PER_MINUTE, awardXp, bumpStreak, bumpDailyGoal, evaluateBadges } from "@/lib/study"
 
-export async function closeSession(sessionId: string, timezone: string, requestedEndedAt?: Date, options?: { deferSideEffects?: boolean }) {
-  const session = await db.studySession.findUnique({ where: { id: sessionId } })
+export async function closeSession(
+  sessionId: string,
+  timezone: string,
+  requestedEndedAt?: Date,
+  options?: { deferSideEffects?: boolean },
+  knownSession?: StudySession | null,
+) {
+  // Room leave already loaded and authorized this exact user-owned session.
+  // Reuse it there instead of issuing another identical database read.
+  const session = knownSession ?? await db.studySession.findUnique({ where: { id: sessionId } })
   if (!session || session.endedAt) return null
   const endedAt = requestedEndedAt && requestedEndedAt.getTime() < Date.now() ? requestedEndedAt : new Date()
   const durationMin = Math.min(
@@ -20,7 +29,7 @@ export async function closeSession(sessionId: string, timezone: string, requeste
       data: { endedAt, activeKey: null, durationMin: 0, xpEarned: 0, isVerified: true },
     })
     if (claimed.count === 0) return { durationMin: 0, xpEarned: 0, awardedBadges: [] }
-    return { durationMin: 0, xpEarned: 0, awardedBadges: [] }
+    return { durationMin: 0, xpEarned: 0, awardedBadges: [], endedAt }
   }
   const xp = durationMin * XP_PER_MINUTE
   const claimed = await db.studySession.updateMany({
@@ -29,7 +38,7 @@ export async function closeSession(sessionId: string, timezone: string, requeste
   })
   if (claimed.count === 0) return { durationMin: session.durationMin, xpEarned: session.xpEarned, awardedBadges: [] }
   if (options?.deferSideEffects) {
-    return { durationMin, xpEarned: xp, effectsPending: true }
+    return { durationMin, xpEarned: xp, effectsPending: true, endedAt }
   }
 
   return applySessionEffects(session, timezone, durationMin, xp)

@@ -10,36 +10,42 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!ctx) return unauthorized()
   const { id } = await params
 
-  const user = await db.user.findUnique({
-    where: { id: ctx.userId },
-    select: {
-      timezone: true,
-      profile: { select: { studyHoursGoal: true } },
-      streak: { select: { current: true, longest: true } },
-    },
-  })
-  const session = await db.studySession.findFirst({
-    where: { id, userId: ctx.userId, endedAt: { not: null } },
-    include: {
-      room: { select: { id: true, name: true } },
-      community: { select: { slug: true, name: true } },
-    },
-  })
+  // The user summary and finalized session are independent reads. Fetch them
+  // concurrently; on a remote database this removes one full query round trip.
+  const [user, session] = await Promise.all([
+    db.user.findUnique({
+      where: { id: ctx.userId },
+      select: {
+        timezone: true,
+        profile: { select: { studyHoursGoal: true } },
+        streak: { select: { current: true, longest: true } },
+      },
+    }),
+    db.studySession.findFirst({
+      where: { id, userId: ctx.userId, endedAt: { not: null } },
+      include: {
+        room: { select: { id: true, name: true } },
+        community: { select: { slug: true, name: true } },
+      },
+    }),
+  ])
   if (!user || !session) return notFound("Finalized study session not found")
 
   const today = localDateForTimezone(new Date(), user.timezone)
-  const goal = await db.dailyGoal.findUnique({
-    where: { userId_date: { userId: ctx.userId, date: today } },
-    select: { targetMin: true, achievedMin: true, completed: true },
-  })
-  const todaySessions = await db.studySession.findMany({
-    where: {
-      userId: ctx.userId,
-      endedAt: { not: null },
-      startedAt: { gte: new Date(today.getTime() - 86400000), lt: new Date(today.getTime() + 2 * 86400000) },
-    },
-    select: { startedAt: true, durationMin: true },
-  })
+  const [goal, todaySessions] = await Promise.all([
+    db.dailyGoal.findUnique({
+      where: { userId_date: { userId: ctx.userId, date: today } },
+      select: { targetMin: true, achievedMin: true, completed: true },
+    }),
+    db.studySession.findMany({
+      where: {
+        userId: ctx.userId,
+        endedAt: { not: null },
+        startedAt: { gte: new Date(today.getTime() - 86400000), lt: new Date(today.getTime() + 2 * 86400000) },
+      },
+      select: { startedAt: true, durationMin: true },
+    }),
+  ])
   const todayTotal = todaySessions
     .filter((item) => localDateForTimezone(item.startedAt, user.timezone).getTime() === today.getTime())
     .reduce((total, item) => total + item.durationMin, 0)

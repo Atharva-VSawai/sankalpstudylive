@@ -270,3 +270,20 @@
 - Final responsive browser matrix: all nine primary app routes at 320 px and 390 px, plus dashboard at 360 px and 430 px. No horizontal overflow, failed API responses, console errors or page errors. Dashboard goal/ranking/room/badge error states each recovered after retry.
 - `bun run lint`, `bunx tsc --noEmit`, and `bun test` passed; 12 tests passed. Re-read `AGENTS.md` and `prisma/schema.prisma`; `docs/mobile-contract.md` and `docs/architecture.md` are absent from this checkout. Production deployment, real email delivery, purchases and live scheduling remain outside the local browser verification.
 - Conditional ideas from the report that need verified user stories, usage evidence or a product decision (permissioned testimonials, retention instrumentation, public task sharing, scene motion, subgroups and persistent favorites) remain future evaluation items rather than being presented as completed audit fixes.
+
+## 2026-12-09 — Live production verification
+
+- Rechecked the deployed site in the connected browser. Public home, login, signup, reset-password, room list, GATE community, dashboard and leaderboard rendered; the browser console had no app errors or warnings during these checks.
+- Joined General Study Focus Room. Click-to-connected took 27.3 seconds; the room token request took 7.4 seconds and the presence join request took 19.0 seconds. The first post-admission camera state was off; camera on and off both worked while the microphone remained muted.
+- Leaving finalized a server-recorded one-minute session (+10 XP). The leave request took 13.8 seconds and the session-summary request took 10.4 seconds; the summary was visible about 22.6 seconds after leaving. A rejoin after the summary appeared succeeded in 26.3 seconds; that repeat session also saved one minute (+10 XP), and its exit summary appeared 22.0 seconds after the leave action. Sub-second rejoin was not measured.
+- The GATE scheduled-sessions request returned HTTP 503 and the community page showed “Could not load scheduled sessions” with a Retry schedule button. The dashboard measured 390 px wide with a 390 px document width; the weekly leaderboard podium matched ranks 1–3.
+- Signup and reset forms rendered and rejected empty submissions with required-field validation. No real signup or password-reset email was submitted; live email delivery still needs an approved test recipient. The reset callback uses `/reset-password`, which must be allowlisted in Supabase Auth redirect URLs.
+- `bun run lint` passed. No product code changed during this verification; this entry records the production browser findings.
+
+## 2026-12-09 — Room latency improvements
+
+- Parallelized independent room/profile lookups during token issuance and parallelized community-membership and entitlement reads in both token issuance and presence admission. Admission checks and the server-side allowance claim remain authoritative.
+- Moved the normal session-backed leave path ahead of an unnecessary room lookup, and narrowed room/community selections used during admission.
+- Reused the already-authorized session row during finalization and used the atomic update result to avoid a follow-up session read on successful leave.
+- Parallelized independent user/session and goal/history reads for the session summary response.
+- These code changes reduce avoidable database round trips, but a 1–3 second production target still needs deployment and timing verification. The prior production trace showed multi-second token, presence, and leave requests; database/API region, connection pooling, and LiveKit network latency may require infrastructure changes too.

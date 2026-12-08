@@ -1,11 +1,12 @@
 import { after } from "next/server"
+import type { StudySession } from "@prisma/client"
 import { applySessionEffects, closeSession } from "@/lib/study-session"
 import { db } from "@/lib/db"
 import { closeActiveLiveRoomSession, LIVE_ROOM_HEARTBEAT_TIMEOUT_MS } from "@/lib/entitlement"
 import { leaveRoom, listParticipants } from "@/lib/presence"
 
 export async function finalizeSession(
-  session: { id: string; userId: string; roomId: string | null },
+  session: Pick<StudySession, "id" | "userId" | "roomId"> & Partial<StudySession>,
   requestedEnd: Date,
 ) {
   const { id, userId, roomId } = session
@@ -15,8 +16,16 @@ export async function finalizeSession(
     ? new Date(Math.min(requestedEnd.getTime(), lastHeartbeat.getTime() + LIVE_ROOM_HEARTBEAT_TIMEOUT_MS))
     : requestedEnd
 
-  const result = await closeSession(id, "Asia/Kolkata", end, { deferSideEffects: true })
-  const finalized = await db.studySession.findUniqueOrThrow({ where: { id } })
+  const knownSession = session.startedAt && session.endedAt !== undefined
+    ? session as StudySession
+    : null
+  const result = await closeSession(id, "Asia/Kolkata", end, { deferSideEffects: true }, knownSession)
+  // closeSession returns the server-computed fields when this request wins the
+  // atomic finalization claim. Avoid a follow-up read on the common path. If a
+  // concurrent leave already finalized it, read the winning persisted row.
+  const finalized = result && "endedAt" in result && knownSession
+    ? { ...knownSession, endedAt: result.endedAt, durationMin: result.durationMin, xpEarned: result.xpEarned }
+    : await db.studySession.findUniqueOrThrow({ where: { id } })
   if (result && "effectsPending" in result && result.effectsPending) {
     after(async () => {
       const user = await db.user.findUnique({ where: { id: userId }, select: { timezone: true } })

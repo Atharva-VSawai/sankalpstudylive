@@ -2,7 +2,6 @@ import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, notFound, unauthorized, forbidden, badRequest, getAuth } from "@/lib/api"
-import { isPaidPlanActive } from "@/lib/pricing"
 import { rateLimit } from "@/lib/ratelimit"
 import { AccessToken, VideoGrant } from "livekit-server-sdk"
 import { canJoinLiveRoom, entitlementToResponse } from "@/lib/entitlement"
@@ -31,17 +30,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!rl.ok) return badRequest("Too many requests. Please wait.", "RATE_LIMITED")
 
   const { id } = await params
-  const room = await db.room.findUnique({
-    where: { id },
-    include: { community: { select: { slug: true } } },
-  })
+  // These lookups are independent. Run them together so token issuance does
+  // not pay separate network round trips for room metadata and the profile.
+  const [room, profile] = await Promise.all([
+    db.room.findUnique({
+      where: { id },
+      include: { community: { select: { slug: true } } },
+    }),
+    db.profile.findUnique({
+      where: { userId: ctx.userId },
+      select: { username: true, displayName: true, avatarUrl: true, onboardingComplete: true },
+    }),
+  ])
   if (!room) return notFound("Room not found")
   if (!room.isLive) return badRequest("This room has ended.", "ROOM_ENDED")
-
-  const profile = await db.profile.findUnique({
-    where: { userId: ctx.userId },
-    select: { username: true, displayName: true, avatarUrl: true, onboardingComplete: true },
-  })
   if (!profile) return badRequest("Profile missing")
   const generalStudyRoom = isGeneralStudyRoom(room)
   if (isUnassignedNonGeneralRoom(room)) {
@@ -53,23 +55,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   // Community rooms are gated by the persisted CommunityMember relation. The
   // browser cannot override this with communityId, isMember, or local state.
-  if (room.communityId !== null && !generalStudyRoom) {
-    const membership = await db.communityMember.findUnique({
-      where: { communityId_userId: { communityId: room.communityId, userId: ctx.userId } },
-      select: { id: true },
-    })
-    if (!membership) return forbidden("Join this community before entering its focus room.", "NOT_MEMBER")
-  }
-
-  // ── Server-authoritative free allowance check ──
-  const { allowed, entitlement } = await canJoinLiveRoom(ctx.userId)
-  if (!allowed) {
+  const [membership, access] = await Promise.all([
+    room.communityId !== null && !generalStudyRoom
+      ? db.communityMember.findUnique({
+          where: { communityId_userId: { communityId: room.communityId, userId: ctx.userId } },
+          select: { id: true },
+        })
+      : Promise.resolve({ id: "general-room" }),
+    canJoinLiveRoom(ctx.userId),
+  ])
+  if (!membership) return forbidden("Join this community before entering its focus room.", "NOT_MEMBER")
+  if (!access.allowed) {
     return forbidden(
       "Your 30 minutes of free study time are over. Get back to your study room with a plan.",
       "FREE_ALLOWANCE_EXHAUSTED",
-      entitlementToResponse(entitlement)
+      entitlementToResponse(access.entitlement)
     )
   }
+  const entitlement = access.entitlement
 
   // A token is a usable room credential, so do not issue one to a free user
   // while another live-room session is still active. Presence admission has

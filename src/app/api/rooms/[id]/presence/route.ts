@@ -22,9 +22,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const ctx = await getAuth(req)
   if (!ctx) return unauthorized()
   const { id } = await params
-  const room = await db.room.findUnique({ where: { id }, include: { community: true } })
-  if (!room) return notFound("Room not found")
-
   const body = await req.json().catch(() => ({}))
   if (body?.action === "leave") {
     const session = typeof body.sessionId === "string"
@@ -34,6 +31,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const finalized = await finalizeSession(session, requestedAt)
       return ok({ left: true, remaining: listParticipants(id).length, ...finalized })
     }
+    // A normal leave already has a room-scoped, user-owned session ID. Avoid
+    // an extra room lookup on this latency-sensitive path. Keep the lookup for
+    // legacy clients that leave without a session ID.
+    if (body.sessionId) return ok({ left: true, remaining: listParticipants(id).length })
+    const room = await db.room.findUnique({ where: { id }, select: { id: true } })
+    if (!room) return notFound("Room not found")
     // Older clients can still clear presence when no live session owns it.
     const allowance = await db.freeRoomAllowance.findUnique({ where: { userId: ctx.userId } })
     if (!body.sessionId && allowance?.activeRoomId !== id) {
@@ -47,12 +50,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return ok({ left: true, remaining: listParticipants(id).length })
   }
 
-  const profile = await db.profile.findUnique({ where: { userId: ctx.userId } })
-  if (!profile) return notFound("Profile missing")
-  const member = await db.roomMember.findUnique({
-    where: { roomId_userId: { roomId: id, userId: ctx.userId } },
-  })
-  const role = member?.role ?? "participant"
+  const room = await db.room.findUnique({ where: { id }, include: { community: { select: { slug: true } } } })
+  if (!room) return notFound("Room not found")
 
   if (body?.action === "heartbeat") {
     heartbeat(id, ctx.userId)
@@ -64,6 +63,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return ok({ ok: true })
   }
 
+  const [profile, member] = await Promise.all([
+    db.profile.findUnique({ where: { userId: ctx.userId } }),
+    db.roomMember.findUnique({ where: { roomId_userId: { roomId: id, userId: ctx.userId } } }),
+  ])
+  if (!profile) return notFound("Profile missing")
+  const role = member?.role ?? "participant"
+
   const generalStudyRoom = isGeneralStudyRoom(room)
   if (!room.isLive) return forbidden("This room has ended.", "ROOM_ENDED")
   if (isUnassignedNonGeneralRoom(room)) {
@@ -72,31 +78,33 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!profile.onboardingComplete && room.communityId !== null && !generalStudyRoom) {
     return forbidden("Complete onboarding before joining community rooms.", "ONBOARDING_REQUIRED")
   }
-  if (room.communityId !== null && !generalStudyRoom) {
-    const membership = await db.communityMember.findUnique({
-      where: { communityId_userId: { communityId: room.communityId, userId: ctx.userId } },
-      select: { id: true },
-    })
-    if (!membership) return forbidden("Join this community before entering its focus room.", "NOT_MEMBER")
-  }
-
   // Presence is an independent join boundary after LiveKit token issuance.
   // Enforce the allowance here too so it cannot be bypassed or raced.
-  const { allowed, entitlement: currentEntitlement } = await canJoinLiveRoom(ctx.userId)
-  if (!allowed) {
+  const requiresMembership = room.communityId !== null && !generalStudyRoom
+  const [membership, access, previous] = await Promise.all([
+    requiresMembership
+      ? db.communityMember.findUnique({
+          where: { communityId_userId: { communityId: room.communityId!, userId: ctx.userId } },
+          select: { id: true },
+        })
+      : Promise.resolve({ id: "general-room" }),
+    canJoinLiveRoom(ctx.userId),
+    db.studySession.findFirst({ where: { userId: ctx.userId, endedAt: null }, orderBy: { startedAt: "desc" } }),
+  ])
+  if (!membership) return forbidden("Join this community before entering its focus room.", "NOT_MEMBER")
+  if (!access.allowed) {
     return forbidden(
       "Your 30 minutes of free study time are over. Get a pass to continue in live rooms.",
       "FREE_ALLOWANCE_EXHAUSTED",
-      entitlementToResponse(currentEntitlement),
+      entitlementToResponse(access.entitlement),
     )
   }
-  if (currentEntitlement.hasActiveSession) {
+  if (access.entitlement.hasActiveSession) {
     return forbidden("This account is already connected to a live room.", "LIVE_ROOM_ALREADY_ACTIVE")
   }
 
   // Only verified application presence starts a live study session. Token
   // issuance and room existence are intentionally not time boundaries.
-  const previous = await db.studySession.findFirst({ where: { userId: ctx.userId, endedAt: null }, orderBy: { startedAt: "desc" } })
   if (previous) {
     if (previous.roomId && previous.startedAt >= requestedAt) {
       return forbidden("This account is already connected to a live room.", "LIVE_ROOM_ALREADY_ACTIVE")
