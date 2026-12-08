@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { ReportDialog } from "@/components/app/report-dialog"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api-client"
 import { Card, CardContent } from "@/components/ui/card"
@@ -18,7 +18,6 @@ import { toast } from "sonner"
 export function PublicProfileView({ username }: { username: string }) {
   const { me } = useAuth()
   const qc = useQueryClient()
-  const [reportOpen, setReportOpen] = useState(false)
 
   const { data, isLoading } = useQuery({
     queryKey: ["profile", username],
@@ -71,7 +70,7 @@ export function PublicProfileView({ username }: { username: string }) {
                   <Button onClick={() => addFriend.mutate()} disabled={addFriend.isPending}><UserPlus className="size-4" /> Add buddy</Button>
                 )}
                 <Button variant="outline" size="sm" onClick={() => block.mutate()} disabled={data.isBlocked}><Ban className="size-4" /> {data.isBlocked ? "Blocked" : "Block"}</Button>
-                <Button variant="outline" size="sm" onClick={() => setReportOpen(true)} className="text-destructive"><Flag className="size-4" /> Report</Button>
+                <ReportDialog title={`Report @${username}`} target={{ reportedUserId: p.userId }} trigger={<Button variant="outline" size="sm" className="text-destructive"><Flag className="size-4" /> Report</Button>} />
               </div>
             )}
           </div>
@@ -101,7 +100,6 @@ export function PublicProfileView({ username }: { username: string }) {
         </Card>
       )}
 
-      <ReportDialog open={reportOpen} onOpenChange={setReportOpen} reportedUserId={p.userId} username={username} />
     </div>
   )
 }
@@ -116,44 +114,3 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
   )
 }
 function tierEmoji(t: string) { return { bronze: "🥉", silver: "🥈", gold: "🥇", platinum: "💎" }[t] || "🏅" }
-
-function ReportDialog({ open, onOpenChange, reportedUserId, username }: { open: boolean; onOpenChange: (v: boolean) => void; reportedUserId: string; username: string }) {
-  const qc = useQueryClient()
-  const [reason, setReason] = useState("spam")
-  const [detail, setDetail] = useState("")
-  const submit = useMutation({
-    mutationFn: () => api.post("/reports", { reportedUserId, reason, detail }),
-    onSuccess: () => { onOpenChange(false); qc.invalidateQueries({ queryKey: ["reports"] }); toast.success("Report submitted. Our moderators will review it."); setDetail("") },
-    onError: () => toast.error("Failed to submit report"),
-  })
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><AlertTriangle className="size-5 text-destructive" /> Report @{username}</DialogTitle>
-          <DialogDescription>Help us keep Sankalp safe. False reports may affect your account.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div>
-            <Label>Reason</Label>
-            <select value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full h-9 rounded-md border bg-background px-3 text-sm">
-              <option value="spam">Spam</option>
-              <option value="harassment">Harassment / bullying</option>
-              <option value="cheating">Cheating / fake study</option>
-              <option value="nsfw">Inappropriate content</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-          <div>
-            <Label>Details (optional)</Label>
-            <Textarea value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="What happened?" maxLength={1000} rows={3} />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="destructive" onClick={() => submit.mutate()} disabled={submit.isPending}>Submit report</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}

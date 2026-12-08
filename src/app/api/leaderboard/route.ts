@@ -1,3 +1,4 @@
+import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, getAuth } from "@/lib/api"
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest) {
 
   const ranked = Array.from(agg.entries())
     .map(([userId, v]) => ({ userId, minutes: v.minutes, xp: v.xp }))
-    .sort((a, b) => b.minutes - a.minutes || b.xp - a.xp)
+    .sort((a, b) => b.minutes - a.minutes || b.xp - a.xp || a.userId.localeCompare(b.userId))
     .slice(0, limit)
 
   const users = await db.profile.findMany({
@@ -78,7 +79,7 @@ export async function GET(req: NextRequest) {
       rank: i + 1,
       userId: r.userId,
       username: u?.username ?? "anon",
-      displayName: u?.displayName ?? "Anon",
+      displayName: publicDisplayName(u?.displayName),
       avatarUrl: u?.avatarUrl ?? null,
       examGoal: u?.examGoal ?? null,
       level: u?.level ?? 1,

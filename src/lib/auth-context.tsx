@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef, ReactNode } from "react"
 import { createBrowserClient, isSupabaseConfigured } from "@/lib/supabase"
+import { authDestination } from "@/lib/auth-destination"
 import { api, setToken, getToken, ApiError } from "@/lib/api-client"
 
 export type Me = {
@@ -156,14 +157,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const restoreOAuthRoute = (currentMe: Me | null) => {
       if (typeof window === "undefined") return
       const next = localStorage.getItem("sankalp_oauth_next")
-      if (!next) return
+      if (!next || !currentMe) return
       localStorage.removeItem("sankalp_oauth_next")
       // Google can be used from either Log in or Sign up. The first OAuth
       // login has a synced account but an incomplete profile, so it must go
       // straight to the same details screen instead of briefly landing on
       // the dashboard and requiring another sign-in/room navigation.
-      const target = currentMe && !currentMe.profile.onboardingComplete ? "/onboarding" : next
-      if (target.startsWith("/")) window.location.hash = `#${target}`
+      const destination = authDestination(next).path
+      const target = currentMe.profile.onboardingComplete ? destination : `/onboarding?next=${encodeURIComponent(destination)}`
+      window.location.hash = `#${target}`
     }
 
     const initializeAuth = async () => {
@@ -190,12 +192,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void initializeAuth()
 
     // Listen for auth state changes
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && authInitialized.current) {
         if (session?.access_token && !authActionInFlight.current) {
           setToken(session.access_token)
-          const currentMe = await fetchMe()
-          restoreOAuthRoute(currentMe)
+          window.setTimeout(() => {
+            if (active && getToken() === session.access_token) void fetchMe().then(restoreOAuthRoute)
+          }, 0)
         }
       } else if (event === "SIGNED_OUT") {
         setToken(null)
@@ -204,6 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
 
     return () => {
+      active = false
       authListener.subscription.unsubscribe()
     }
   }, [fetchMe, supabase])
@@ -241,7 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api.post<{ token: string }>("/auth/login", { email, password })
       setToken(res.token)
-      await fetchMe()
+      if (!await fetchMe()) throw new Error("Could not load your account. Try signing in again.")
     } catch (e: any) {
       throw new Error(e?.message || "Invalid email or password")
     }
@@ -302,7 +306,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("Google sign-in requires Supabase to be configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to your environment, then enable the Google provider in Supabase Dashboard → Authentication → Providers → Google.")
     }
     try {
-      localStorage.setItem("sankalp_oauth_next", next)
+      localStorage.setItem("sankalp_oauth_next", authDestination(next).path)
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo: window.location.origin }
@@ -314,6 +318,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(error.message)
       }
     } catch (e: any) {
+      localStorage.removeItem("sankalp_oauth_next")
       if (e.message.includes("provider is not enabled") || e.message.includes("Unsupported provider")) {
         throw new Error("Google sign-in is not enabled yet. Please use email/password to sign up, or ask the admin to enable Google OAuth in Supabase Dashboard → Authentication → Providers → Google.")
       }

@@ -211,6 +211,12 @@
 .animate-float-slow { animation: float-slow 8s ease-in-out infinite; }
 .animate-float-slower { animation: float-slower 11s ease-in-out infinite; }
 
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow, .animate-float-slower, .pulse-live::after, .animate-pulse, .fade-in {
+    animation: none !important;
+  }
+}
+
 /* Grain texture for hero */
 .hero-glow {
   background:

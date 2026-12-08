@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { formatMinutes } from "@/components/app/brand"
 import { api, ApiError } from "@/lib/api-client"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import { setToken } from "@/lib/api-client"
 import { createBrowserClient, isSupabaseConfigured } from "@/lib/supabase"
+import { sendPasswordResetEmail } from "@/lib/password-recovery"
 
 const TIMEZONES = [
   "Asia/Kolkata", "Asia/Calcutta", "Asia/Dubai", "Asia/Singapore", "Asia/Tokyo",
@@ -31,7 +33,7 @@ export function SettingsView() {
   const qc = useQueryClient()
 
   const { data: profile } = useQuery({ queryKey: ["profile", "me"], queryFn: () => api.get<any>("/profile") })
-  const { data: sub } = useQuery({ queryKey: ["subscription"], queryFn: () => api.get<{ subscription: any }>("/subscriptions") })
+  const { data: sub } = useQuery({ queryKey: ["subscription"], queryFn: () => api.get<{ subscription: any; planName: string; hasPaidAccess: boolean }>("/subscriptions") })
 
   const p = profile?.profile ?? me?.profile
   const [displayName, setDisplayName] = useState(p?.displayName ?? "")
@@ -40,7 +42,8 @@ export function SettingsView() {
   const [avatarUrl, setAvatarUrl] = useState(p?.avatarUrl ?? "")
   const [examGoal, setExamGoal] = useState(p?.examGoal ?? "General Study")
   const [targetYear, setTargetYear] = useState<number | "">(p?.targetYear ?? "")
-  const [studyHoursGoal, setStudyHoursGoal] = useState(Math.round((p?.studyHoursGoal ?? 360) / 60))
+  const [studyGoal, setStudyGoal] = useState(String(Math.max(15, p?.studyHoursGoal ?? 360)))
+  const goalValid = Number.isInteger(Number(studyGoal)) && Number(studyGoal) >= 15 && Number(studyGoal) <= 1440
   const [timezone, setTimezone] = useState(me?.timezone ?? "Asia/Kolkata")
   const [sessionTimeout, setSessionTimeout] = useState<number>(p?.sessionTimeoutMin ?? 60)
 
@@ -48,10 +51,10 @@ export function SettingsView() {
     mutationFn: () => api.patch("/profile", {
       displayName, username, bio: bio || null, avatarUrl: avatarUrl || null,
       examGoal, targetYear: targetYear === "" ? null : Number(targetYear),
-      studyHoursGoal: Math.round(studyHoursGoal * 60), timezone,
+      studyHoursGoal: Number(studyGoal), timezone,
       sessionTimeoutMin: sessionTimeout,
     }),
-    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["profile"] }); toast.success("Settings saved") },
+    onSuccess: () => { void refresh(); void qc.invalidateQueries({ queryKey: ["profile"] }); void qc.invalidateQueries({ queryKey: ["goals"] }); toast.success("Settings saved") },
     onError: (e: ApiError) => toast.error(e.message),
   })
 
@@ -66,7 +69,7 @@ export function SettingsView() {
         <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><Palette className="size-4" /> Profile</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label>Display name</Label><Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="public-name">Public display name</Label><Input id="public-name" aria-describedby="public-name-help" value={displayName} onChange={(e) => setDisplayName(e.target.value)} /><p id="public-name-help" className="text-xs text-muted-foreground">Visible on profiles and in rooms. Choose a name you want other students to see.</p></div>
             <div className="space-y-1.5"><Label>Username</Label><div className="flex items-center relative"><span className="absolute left-3 text-muted-foreground">@</span><Input value={username} onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))} className="pl-7" /></div></div>
           </div>
           <div className="space-y-1.5"><Label>Bio</Label><Textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={2} maxLength={500} placeholder="A line about your prep" /></div>
@@ -88,8 +91,9 @@ export function SettingsView() {
             <div className="space-y-1.5"><Label>Target year</Label><Input type="number" value={targetYear} onChange={(e) => setTargetYear(e.target.value === "" ? "" : Number(e.target.value))} min={2024} max={2035} /></div>
           </div>
           <div className="space-y-1.5">
-            <Label>Daily goal: {studyHoursGoal} hours</Label>
-            <input type="range" min={0.25} max={12} step={0.25} value={studyHoursGoal} onChange={(e) => setStudyHoursGoal(Number(e.target.value))} className="w-full accent-[var(--brand-emerald)]" />
+            <Label htmlFor="daily-goal">Daily goal in minutes</Label>
+            <Input id="daily-goal" type="number" min={15} max={1440} step={1} value={studyGoal} onChange={(e) => setStudyGoal(e.target.value)} aria-describedby="daily-goal-help" />
+            <p id="daily-goal-help" className="text-xs text-muted-foreground">{goalValid ? `${formatMinutes(Number(studyGoal))} per day.` : "Enter a whole number between 15 and 1,440 minutes."}</p>
           </div>
         </CardContent>
       </Card>
@@ -110,7 +114,7 @@ export function SettingsView() {
           <div className="rounded-lg border p-3 flex items-center justify-between">
             <div>
               <div className="text-sm font-medium flex items-center gap-1.5"><Crown className="size-4 text-accent-foreground" /> Plan</div>
-              <div className="text-xs text-muted-foreground capitalize">{sub?.subscription?.plan ?? "free"}{sub?.subscription?.status === "active" && sub?.subscription?.plan !== "free" ? " · active" : ""}</div>
+              <div className="text-xs text-muted-foreground capitalize">{sub ? sub.hasPaidAccess ? `${sub.planName} · active` : "Free" : "Loading plan…"}</div>
             </div>
             <Button variant="outline" size="sm" onClick={() => navigate("/pricing")}>Manage</Button>
           </div>
@@ -171,7 +175,7 @@ export function SettingsView() {
 
       <div className="flex justify-between items-center">
         <Button variant="destructive" onClick={() => { logout(); navigate("/") }}><LogOut className="size-4" /> Log out</Button>
-        <Button onClick={() => save.mutate()} disabled={save.isPending}><Save className="size-4" /> Save changes</Button>
+        <Button onClick={() => save.mutate()} disabled={save.isPending || !goalValid}><Save className="size-4" /> Save changes</Button>
       </div>
 
       <DataExportCard />
@@ -285,11 +289,9 @@ function PasswordSecurityCard() {
       if (!isSupabaseConfigured) {
         throw new Error("Password recovery email is available after Supabase Auth is configured.")
       }
-      const { error } = await supabase.auth.resetPasswordForEmail(me.email, {
-        redirectTo: `${window.location.origin}/?password-reset=1`,
-      })
+      const { error } = await sendPasswordResetEmail(me.email)
       if (error) throw new Error(error.message)
-      toast.success("Password reset email sent. Check your inbox and spam folder.")
+      toast.success("Password reset email sent. Open the link in this browser.")
     } catch (e: any) {
       toast.error(e.message || "Could not send password reset email")
     } finally {

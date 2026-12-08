@@ -1,7 +1,8 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
+import { SessionNoteDialog } from "@/components/app/session-note-dialog"
 import { CalendarDays, CheckCircle2, Clock3, Flame, Gauge, Home, RefreshCw, Target, TimerReset, Trophy, Zap } from "lucide-react"
 import { api } from "@/lib/api-client"
 import { useRouter } from "@/lib/router"
@@ -21,8 +22,10 @@ type Summary = {
     room: { id: string; name: string } | null
     community: { slug: string; name: string } | null
     date: string
+    note: string | null
+    tags: string[]
   }
-  today: { totalMinutes: number; goalMin: number; achievedMin: number; completed: boolean }
+  today: { totalMinutes: number; goalMin: number; achievedMin: number; completed: boolean; contributedMin: number }
   streak: { current: number; longest: number } | null
 }
 
@@ -46,11 +49,12 @@ function dateOnly(value: string) {
 
 function sessionType(session: Summary["session"]) {
   if (session.community?.name) return `Community · ${session.community.name}`
-  return session.mode === "room" ? "Live room" : session.mode.replaceAll("_", " ")
+  return session.room ? "Live room" : session.mode === "pomodoro" ? "Solo Pomodoro" : "Solo focus"
 }
 
 export function SessionSummaryView({ sessionId }: { sessionId: string }) {
   const { navigate } = useRouter()
+  const [noteOpen, setNoteOpen] = useState(false)
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["study", "session-summary", sessionId],
     queryFn: () => api.get<Summary>(`/study/sessions/${sessionId}/summary`),
@@ -95,10 +99,11 @@ export function SessionSummaryView({ sessionId }: { sessionId: string }) {
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_.9fr]">
         <Card><CardHeader><CardTitle>Session details</CardTitle><CardDescription>Recorded timestamps and context</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2"><Detail icon={<Home className="size-4" />} label="Room" value={session.room?.name ?? "Study session"} /><Detail icon={<Gauge className="size-4" />} label="Session type" value={sessionType(session)} /><Detail icon={<CalendarDays className="size-4" />} label="Started" value={dateTime(session.startedAt)} /><Detail icon={<CheckCircle2 className="size-4" />} label="Ended" value={dateTime(session.endedAt)} /><Detail icon={<CalendarDays className="size-4" />} label="Date" value={dateOnly(session.date)} /></CardContent></Card>
-        <Card><CardHeader><CardTitle>Today’s progress</CardTitle><CardDescription>Your saved study total for today</CardDescription></CardHeader><CardContent><div className="mb-3 flex items-end justify-between"><div><p className="text-3xl font-bold tabular-nums">{formatMinutes(today.totalMinutes)}</p><p className="text-sm text-muted-foreground">of {formatMinutes(today.goalMin)} daily goal</p></div><Target className="mb-1 size-7 text-amber-500" /></div><Progress value={goalProgress} className="h-3 [&_[data-slot=progress-indicator]]:bg-brand-emerald" /><p className="mt-3 text-sm text-muted-foreground">{goalProgress >= 100 ? "Daily goal complete." : `${goalProgress}% of today’s goal`}</p></CardContent></Card>
+        <Card><CardHeader><CardTitle>Today’s progress</CardTitle><CardDescription>{today.contributedMin ? `This session added ${formatMinutes(today.contributedMin)} to today’s progress.` : "Your saved study total for today."}</CardDescription></CardHeader><CardContent><div className="mb-3 flex items-end justify-between"><div><p className="text-3xl font-bold tabular-nums">{formatMinutes(today.totalMinutes)}</p><p className="text-sm text-muted-foreground">of {formatMinutes(today.goalMin)} daily goal</p></div><Target className="mb-1 size-7 text-amber-500" /></div><Progress value={goalProgress} className="h-3 [&_[data-slot=progress-indicator]]:bg-brand-emerald" /><p className="mt-3 text-sm text-muted-foreground">{goalProgress >= 100 ? "Daily goal complete." : `${goalProgress}% of today’s goal`}</p></CardContent></Card>
       </div>
 
-      <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap"><Button onClick={() => navigate(roomTarget)}><RefreshCw className="size-4" /> Study Again</Button><Button variant="outline" onClick={() => navigate("/study")}><TimerReset className="size-4" /> Start Pomodoro</Button><Button variant="outline" onClick={() => navigate("/dashboard")}><Trophy className="size-4" /> View Dashboard</Button></div>
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap"><Button onClick={() => navigate(roomTarget)}><RefreshCw className="size-4" /> Study Again</Button><Button variant="outline" onClick={() => setNoteOpen(true)}>{session.note ? "Edit reflection" : "Add reflection"}</Button><Button variant="outline" onClick={() => navigate("/journal")}>Open Journal</Button><Button variant="outline" onClick={() => navigate("/dashboard")}><Trophy className="size-4" /> View Dashboard</Button></div>
+      {noteOpen && <SessionNoteDialog sessionId={session.id} open={noteOpen} onOpenChange={setNoteOpen} existingNote={session.note} existingTags={session.tags} />}
     </div>
   )
 }

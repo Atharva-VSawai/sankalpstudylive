@@ -27,11 +27,11 @@ export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE
 // and auth.onAuthStateChange() returns a no-op subscription. This means the
 // auth-context's fetchMe falls through to the Sankalp local-token path, and
 // login/signup/loginWithGoogle fall through to their Sankalp/local handlers.
+let browserClient: SupabaseClient | undefined
+
 export function createBrowserClient(): SupabaseClient {
-  if (!isSupabaseConfigured) {
-    return createNoopSupabaseClient()
-  }
-  return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  if (!isSupabaseConfigured || typeof window === "undefined") return createNoopSupabaseClient()
+  return browserClient ??= createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,

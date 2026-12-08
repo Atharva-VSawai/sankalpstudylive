@@ -1,3 +1,4 @@
+import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, notFound, getAuth } from "@/lib/api"
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       owner: {
         id: r.owner.id,
         username: r.owner.profile?.username,
-        displayName: r.owner.profile?.displayName,
+        displayName: publicDisplayName(r.owner.profile?.displayName, "Host"),
         avatarUrl: r.owner.profile?.avatarUrl ?? null,
       },
     })),

@@ -1,5 +1,6 @@
 "use client"
 
+import { publicDisplayName } from "@/lib/public-display-name"
 import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api-client"
@@ -25,12 +26,18 @@ export function RoomsView() {
   const [liveOnly, setLiveOnly] = useState(false)
   const [showCreate, setShowCreate] = useState(route.query.get("new") === "1")
 
-  const { data } = useQuery({
+  const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["rooms", q, liveOnly],
     queryFn: () => api.get<{ rooms: any[] }>("/rooms", { q: q || undefined, live: liveOnly ? "true" : undefined, limit: 40 }),
     refetchInterval: 10000,
   })
   const rooms = data?.rooms ?? []
+  const memberships = useQuery({
+    queryKey: ["profile", "me"],
+    queryFn: () => api.get<{ memberships: { community: { slug: string } }[] }>("/profile"),
+    enabled: Boolean(me),
+  })
+  const joined = new Set(memberships.data?.memberships.map((member) => member.community.slug))
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 pb-24 md:pb-8">
@@ -45,26 +52,31 @@ export function RoomsView() {
       <div className="flex flex-col sm:flex-row gap-3 mb-6">
         <div className="relative flex-1">
           <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rooms…" className="pl-9" />
+          <Input aria-label="Search rooms" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rooms…" className="pl-9" />
         </div>
         <Button variant={liveOnly ? "default" : "outline"} onClick={() => setLiveOnly(!liveOnly)}>
           <LiveDot label={liveOnly ? "LIVE ONLY" : ""} /> {liveOnly ? "Live only" : "All rooms"}
         </Button>
       </div>
 
-      {rooms.length === 0 ? (
+      {isPending ? <p role="status" className="py-10 text-center text-muted-foreground">Loading rooms…</p> : isError ? (
+        <div role="alert" className="space-y-2 py-10 text-center"><p>Could not load rooms and participant counts.</p><Button variant="outline" onClick={() => void refetch()}>Retry rooms</Button></div>
+      ) : rooms.length === 0 ? (
         <Card><CardContent className="py-16 text-center">
           <p className="text-muted-foreground">No rooms match. Host one and lead the room.</p>
           <Button className="mt-4" onClick={() => setShowCreate(true)}><Plus className="size-4" /> Host a room</Button>
         </CardContent></Card>
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {rooms.map((r: any) => (
-            <Link key={r.id} to={`/rooms/${r.id}`}>
+          {rooms.map((r: any) => {
+            const community = r.community
+            const needsMembership = Boolean(r.requiresMembership && community && memberships.isSuccess && !joined.has(community.slug))
+            const target = needsMembership ? `/communities/${community.slug}?room=${encodeURIComponent(r.id)}` : `/rooms/${r.id}`
+            return <Link key={r.id} to={target}>
               <Card className="hover:shadow-md transition-all hover:-translate-y-0.5 h-full">
                 <CardContent className="p-4">
                   <div className="flex items-center justify-between mb-2">
-                    {r.isLive ? <LiveDot /> : <span className="text-xs text-muted-foreground">Available</span>}
+                    {r.isLive ? <LiveDot /> : <span className="text-xs text-muted-foreground">{r.acceptsParticipants === false ? "Closed" : "Available"}</span>}
                     <span className="text-xs text-muted-foreground inline-flex items-center gap-1">
                       <Users className="size-3" /> {r.participantCount} {r.participantCount === 1 ? "student" : "students"} studying
                       {r.isPrivate && <Lock className="size-3 ml-1" />}
@@ -79,7 +91,7 @@ export function RoomsView() {
                   </div>
                   <div className="mt-3 flex items-center justify-between">
                     <span className="text-xs inline-flex items-center gap-1.5">
-                      <Avatar name={r.owner?.displayName} size={18} /> {r.owner?.displayName}
+                      <Avatar name={publicDisplayName(r.owner?.displayName, "Host")} size={18} /> {publicDisplayName(r.owner?.displayName, "Host")}
                     </span>
                     {r.community && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded font-medium" style={{ background: `${r.community.color}22`, color: r.community.color }}>
@@ -87,13 +99,14 @@ export function RoomsView() {
                       </span>
                     )}
                   </div>
+                  {needsMembership && <p className="mt-2 text-xs font-medium text-muted-foreground"><Lock className="mr-1 inline size-3" /> Join {community.name} to enter</p>}
                   {r.focusMode && (
                     <div className="mt-2 text-[10px] text-muted-foreground inline-flex items-center gap-1"><Focus className="size-3" /> Focus mode · Pomodoro ready</div>
                   )}
                 </CardContent>
               </Card>
             </Link>
-          ))}
+          })}
         </div>
       )}
 

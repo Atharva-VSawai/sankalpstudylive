@@ -1,4 +1,5 @@
-import { NextRequest } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { badRequest, forbidden, getAuth, notFound, ok, unauthorized } from "@/lib/api"
 
@@ -9,7 +10,8 @@ const SESSION_STATUSES = ["SCHEDULED", "LIVE", "COMPLETED", "CANCELLED"] as cons
 export async function GET(req: NextRequest) {
   const url = new URL(req.url)
   const communitySlug = url.searchParams.get("communitySlug")
-  const limit = Math.min(20, Math.max(1, Number(url.searchParams.get("limit") || 10)))
+  const requestedLimit = Number(url.searchParams.get("limit") || 10)
+  const limit = Number.isFinite(requestedLimit) ? Math.min(20, Math.max(1, Math.floor(requestedLimit))) : 10
   const now = new Date()
   const activeSince = new Date(now.getTime() - 60_000)
   const ctx = await getAuth(req)
@@ -35,7 +37,13 @@ export async function GET(req: NextRequest) {
       participants: ctx ? { where: { userId: ctx.userId }, select: { id: true } } : false,
       _count: { select: { participants: true } },
     },
+  }).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2021") return null
+    throw error
   })
+  if (!sessions) {
+    return NextResponse.json({ error: { code: "SCHEDULE_UNAVAILABLE", message: "Scheduled sessions are temporarily unavailable." } }, { status: 503 })
+  }
 
   return ok({ sessions: sessions.map((session) => ({
     id: session.id,

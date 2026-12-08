@@ -16,7 +16,8 @@ export async function POST(req: NextRequest) {
   if (!email || !password) return badRequest("Email and password are required")
 
   const user = await db.user.findUnique({ where: { email }, include: { profile: true } })
-  if (!user || !user.passwordHash) return unauthorized()
+  // Supabase owns passwords for linked accounts, including after recovery.
+  if (!user || user.googleSub || !user.passwordHash) return unauthorized()
   if (!verifyPassword(password, user.passwordHash)) return unauthorized()
   if (user.status !== "active") return badRequest("Your account is suspended. Contact support.", "ACCOUNT_SUSPENDED")
 

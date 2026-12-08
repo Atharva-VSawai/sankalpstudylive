@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@/lib/router"
 import { api } from "@/lib/api-client"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -35,9 +36,10 @@ export function ProfileTimelapses() {
   const videoRef = useRef<HTMLVideoElement>(null)
 
   // Load metadata only (no video). Paginated.
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["timelapses"],
     queryFn: () => api.get<{ timelapses: any[]; nextCursor: string | null }>("/timelapses"),
+    refetchInterval: (query) => query.state.data?.timelapses.some((item) => item.status === "PROCESSING") ? 5000 : false,
   })
   const timelapses = data?.timelapses ?? []
 
@@ -85,6 +87,8 @@ export function ProfileTimelapses() {
       <CardContent>
         {isLoading ? (
           <div className="text-center py-6"><Loader2 className="size-6 mx-auto animate-spin text-muted-foreground" /></div>
+        ) : isError ? (
+          <div role="alert" className="space-y-2 py-6 text-center text-sm"><p>Could not load private timelapses.</p><Button variant="outline" size="sm" onClick={() => void refetch()}>Retry timelapses</Button></div>
         ) : timelapses.length === 0 ? (
           <div className="text-center py-6">
             <Film className="size-8 mx-auto mb-2 opacity-30" />
@@ -97,18 +101,13 @@ export function ProfileTimelapses() {
               <div key={t.id} className="group relative rounded-lg overflow-hidden border bg-card hover:shadow-md transition-shadow">
                 {/* Thumbnail (signed URL via redirect; lazy-loaded) */}
                 <div className="relative aspect-video bg-muted">
-                  <img
-                    src={`/api/timelapses/${t.id}/thumb`}
-                    alt="Timelapse thumbnail"
-                    loading="lazy"
-                    className="w-full h-full object-cover"
-                  />
+                  {t.status === "READY" && t.hasThumbnail && <PrivateThumbnail key={t.id} id={t.id} />}
                   {/* Play button overlay */}
                   {t.status === "READY" && (
                     <button
                       onClick={() => playMut.mutate(t.id)}
                       className="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/50 transition-colors"
-                      title="Play timelapse"
+                      aria-label="Play timelapse"
                     >
                       <span className="size-10 rounded-full bg-white/90 flex items-center justify-center">
                         <Play className="size-5 text-black ml-0.5" fill="black" />
@@ -117,7 +116,7 @@ export function ProfileTimelapses() {
                   )}
                   {t.status === "PROCESSING" && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                      <Loader2 className="size-5 animate-spin text-white" />
+                      <span role="status" className="flex items-center gap-1 px-2 text-xs text-white"><Loader2 className="size-4 animate-spin" /> Processing</span>
                     </div>
                   )}
                   {t.status === "FAILED" && (
@@ -125,10 +124,7 @@ export function ProfileTimelapses() {
                       Upload failed
                     </div>
                   )}
-                  {/* Duration badge */}
-                  <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-mono">
-                    {fmtDuration(t.timelapseDurationSeconds)}
-                  </div>
+                  {t.status === "READY" && <div className="absolute bottom-1 right-1 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-white">{fmtDuration(t.timelapseDurationSeconds)}</div>}
                 </div>
                 {/* Metadata */}
                 <div className="p-2">
@@ -139,11 +135,12 @@ export function ProfileTimelapses() {
                     {new Date(t.createdAt).toLocaleDateString("en-IN", { month: "short", day: "numeric", year: "numeric" })}
                   </div>
                 </div>
+                {t.status === "FAILED" && <Link to="/rooms" className="block px-2 pb-2 text-xs text-primary underline">Record a new timelapse</Link>}
                 {/* Delete button (on hover) */}
                 <button
                   onClick={() => { if (confirm("Delete this timelapse? This cannot be undone.")) deleteMut.mutate(t.id) }}
-                  className="absolute top-1.5 right-1.5 size-7 rounded-lg bg-black/50 text-white opacity-0 group-hover:opacity-100 transition-opacity hover:bg-destructive flex items-center justify-center"
-                  title="Delete timelapse"
+                  className="absolute top-1.5 right-1.5 size-7 rounded-lg bg-black/50 text-white opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 hover:bg-destructive flex items-center justify-center"
+                  aria-label="Delete timelapse"
                 >
                   <Trash2 className="size-3.5" />
                 </button>
@@ -198,4 +195,17 @@ export function ProfileTimelapses() {
       </CardContent>
     </Card>
   )
+}
+
+function PrivateThumbnail({ id }: { id: string }) {
+  const [failed, setFailed] = useState(false)
+  const { data } = useQuery({
+    queryKey: ["timelapses", "thumbnail", id],
+    queryFn: () => api.get<{ url: string }>(`/timelapses/${id}/thumb`, { format: "json" }),
+    staleTime: 240_000,
+    retry: false,
+  })
+
+  if (!data || failed) return <Film className="absolute inset-0 m-auto size-7 text-muted-foreground" aria-hidden="true" />
+  return <img src={data.url} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
 }

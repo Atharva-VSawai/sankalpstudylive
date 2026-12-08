@@ -12,25 +12,28 @@ import { useAuth } from "@/lib/auth-context"
 
 export function CommunityDetailView({ slug }: { slug: string }) {
   const qc = useQueryClient()
-  const { navigate } = useRouter()
+  const { navigate, route } = useRouter()
   const { me } = useAuth()
   const { data, isLoading } = useQuery({
     queryKey: ["community", slug],
     queryFn: () => api.get<{ community: any; rooms: any[]; membership: any }>(`/communities/${slug}`),
   })
-  const { data: scheduledData } = useQuery({
+  const schedule = useQuery({
     queryKey: ["scheduled-sessions", slug],
     queryFn: () => api.get<{ sessions: any[] }>("/scheduled-sessions", { communitySlug: slug }),
     refetchInterval: 30_000,
+    retry: false,
   })
 
   const joinMut = useMutation({
     mutationFn: () => api.post(`/communities/${slug}/join`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["community", slug] }); toast.success("Joined!") },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["community", slug] }); void qc.invalidateQueries({ queryKey: ["profile", "me"] }); toast.success("Joined!") },
+    onError: (error) => toast.error(error.message),
   })
   const leaveMut = useMutation({
     mutationFn: () => api.post(`/communities/${slug}/leave`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["community", slug] }); toast.success("Left community") },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["community", slug] }); void qc.invalidateQueries({ queryKey: ["profile", "me"] }); toast.success("Left community") },
+    onError: (error) => toast.error(error.message),
   })
 
   if (isLoading) return <div className="p-8 text-center text-muted-foreground">Loading…</div>
@@ -38,9 +41,10 @@ export function CommunityDetailView({ slug }: { slug: string }) {
 
   const { community, rooms, membership } = data
   const isMember = Boolean(membership)
+  const selectedRoom = rooms.find((room) => room.id === route.query.get("room"))
   const liveRooms = rooms.filter((r: any) => r.isLive)
   const upcoming = rooms.filter((r: any) => !r.isLive)
-  const scheduledSessions = scheduledData?.sessions ?? []
+  const scheduledSessions = schedule.data?.sessions ?? []
 
   return (
     <div className="pb-24 md:pb-8">
@@ -86,7 +90,12 @@ export function CommunityDetailView({ slug }: { slug: string }) {
           </CardContent>
         </Card>
 
-        <ScheduledSessions sessions={scheduledSessions} isMember={isMember} onChanged={() => qc.invalidateQueries({ queryKey: ["scheduled-sessions", slug] })} />
+        {selectedRoom && <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+          <p className="text-sm">{isMember ? `Ready to enter ${selectedRoom.name}.` : `Join ${community.name} to enter ${selectedRoom.name}.`}</p>
+          {isMember && <Button asChild size="sm"><Link to={`/rooms/${selectedRoom.id}`}>Enter selected room</Link></Button>}
+        </section>}
+
+        <ScheduledSessions sessions={scheduledSessions} isMember={isMember} loading={schedule.isPending || (schedule.isError && schedule.isFetching)} failed={schedule.isError} onRetry={() => void schedule.refetch()} onChanged={() => qc.invalidateQueries({ queryKey: ["scheduled-sessions", slug] })} />
 
         <div className="mt-6 flex items-center justify-between">
           <h2 className="text-lg font-semibold">Live study rooms</h2>
@@ -118,7 +127,7 @@ export function CommunityDetailView({ slug }: { slug: string }) {
   )
 }
 
-function ScheduledSessions({ sessions, isMember, onChanged }: { sessions: any[]; isMember: boolean; onChanged: () => void }) {
+function ScheduledSessions({ sessions, isMember, loading, failed, onRetry, onChanged }: { sessions: any[]; isMember: boolean; loading: boolean; failed: boolean; onRetry: () => void; onChanged: () => void }) {
   const { navigate } = useRouter()
   const intentMut = useMutation({
     mutationFn: ({ id, joining }: { id: string; joining: boolean }) => joining
@@ -128,13 +137,18 @@ function ScheduledSessions({ sessions, isMember, onChanged }: { sessions: any[];
     onError: (e: any) => toast.error(e?.message || "Could not update your plan"),
   })
 
-  if (sessions.length === 0) return null
   return (
     <section className="mt-8">
       <div className="flex items-center gap-2 mb-3">
         <CalendarClock className="size-4 text-brand-emerald" />
         <h2 className="text-lg font-semibold">Upcoming sessions</h2>
       </div>
+      {loading ? <p role="status" className="text-sm text-muted-foreground">Loading scheduled sessions…</p> : failed ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+          <p>Could not load scheduled sessions.</p>
+          <Button size="sm" variant="outline" onClick={onRetry}>Retry schedule</Button>
+        </div>
+      ) : sessions.length === 0 ? <p className="text-sm text-muted-foreground">No upcoming sessions.</p> : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {sessions.map((session: any) => {
           const live = session.status === "LIVE"

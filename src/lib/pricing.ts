@@ -22,12 +22,24 @@ export const PLANS = {
   yearly:     { name: "Yearly",     price: 99900, durationMs: 365 * 86400_000,      recurring: false }, // ₹999, 12mo
 } as const
 
+export function formatAccessDate(value: string | Date): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit",
+    timeZone: "Asia/Kolkata", timeZoneName: "short",
+  }).format(new Date(value))
+}
+
+export function formatRoomTime(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds))
+  return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`
+}
+
 export type PlanId = keyof typeof PLANS
 
 export const PAID_PLANS: PlanId[] = ["focus_pass", "monthly", "halfyear", "yearly"]
 
 export function isValidPlan(plan: string): plan is PlanId {
-  return plan in PLANS
+  return Object.hasOwn(PLANS, plan)
 }
 
 export function isPaidPlan(plan: string): boolean {

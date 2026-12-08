@@ -19,8 +19,10 @@ export function ProfileView() {
   const { navigate } = useRouter()
   const qc = useQueryClient()
 
-  const { data: profile } = useQuery({ queryKey: ["profile", "me"], queryFn: () => api.get<any>("/profile") })
-  const { data: sessions } = useQuery({ queryKey: ["study", "sessions"], queryFn: () => api.get<{ sessions: any[] }>("/study/sessions") })
+  const profileQuery = useQuery({ queryKey: ["profile", "me"], queryFn: () => api.get<any>("/profile") })
+  const profile = profileQuery.data
+  const sessionQuery = useQuery({ queryKey: ["study", "sessions"], queryFn: () => api.get<{ sessions: any[] }>("/study/sessions") })
+  const sessions = sessionQuery.data
   const { data: allBadges } = useQuery({ queryKey: ["badges"], queryFn: () => api.get<{ badges: any[] }>("/study/badges") })
   const { data: ref } = useQuery({ queryKey: ["referrals"], queryFn: () => api.get<any>("/referrals") })
 
@@ -71,10 +73,10 @@ export function ProfileView() {
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat icon={<Flame className="size-5 text-orange-500" />} label="Current streak" value={`${profile?.streak?.current ?? 0}d`} sub={`Longest ${profile?.streak?.longest ?? 0}d`} />
+        <Stat icon={<Flame className="size-5 text-orange-500" />} label="Current streak" value={`${(profile?.streak ?? me?.streak)?.current ?? 0}d`} sub={`Longest ${(profile?.streak ?? me?.streak)?.longest ?? 0}d`} />
         <Stat icon={<Sparkles className="size-5 text-brand-emerald" />} label="Total XP" value={(p.totalXp ?? 0).toLocaleString()} sub={`Level ${p.level}`} />
         <Stat icon={<Clock className="size-5 text-sky-600" />} label="Studied" value={formatMinutes(p.totalMinutes ?? 0)} sub="All time" />
-        <Stat icon={<Trophy className="size-5 text-amber-500" />} label="Sessions" value={`${sessions?.sessions.length ?? 0}`} sub="completed" />
+        <Stat icon={<Trophy className="size-5 text-amber-500" />} label="Sessions" value={profile?.sessionCount != null ? String(profile.sessionCount) : "—"} sub={profileQuery.isError ? "Unavailable" : profileQuery.isPending ? "Loading" : "completed"} />
       </div>
 
       {/* Communities — the user's actual CommunityMember relationships (max 2) */}
@@ -82,11 +84,13 @@ export function ProfileView() {
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center justify-between">
             <span className="flex items-center gap-2"><BookOpen className="size-4 text-brand-emerald" /> Communities</span>
-            <span className="text-xs font-normal text-muted-foreground">{profile?.membershipCount ?? 0}/2 joined</span>
+            <span className="text-xs font-normal text-muted-foreground">{profile ? `${profile.membershipCount}/${profile.maxMemberships} joined` : ""}</span>
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {(profile?.memberships ?? []).length === 0 ? (
+          {profileQuery.isPending ? <p role="status" className="py-3 text-sm text-muted-foreground">Loading communities…</p> : profileQuery.isError ? (
+            <div role="alert" className="space-y-2 py-3 text-sm"><p>Could not load profile details.</p><Button variant="outline" size="sm" onClick={() => void profileQuery.refetch()}>Retry profile details</Button></div>
+          ) : (profile?.memberships ?? []).length === 0 ? (
             <div className="text-center py-4">
               <BookOpen className="size-8 mx-auto mb-2 opacity-30" />
               <p className="text-sm text-muted-foreground">You haven't joined any communities yet.</p>

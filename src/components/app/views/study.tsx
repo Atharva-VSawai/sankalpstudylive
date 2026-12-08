@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api-client"
+import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/lib/auth-context"
@@ -12,17 +13,23 @@ import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { useConfetti } from "@/components/app/confetti"
 import { AmbientSounds } from "@/components/app/ambient-sounds"
-import { LevelUpModal } from "@/components/app/level-up-modal"
+import { ActiveStudySession, activeStudyQueryKey } from "@/lib/active-study"
 
 export function StudyView() {
   const { me } = useAuth()
   const confetti = useConfetti()
-  const [levelUp, setLevelUp] = useState<{ level: number; open: boolean }>({ level: 0, open: false })
+  const [saving, setSaving] = useState(false)
+  const [intention, setIntention] = useState("")
   const { navigate } = useRouter()
   const qc = useQueryClient()
 
   const { data: goal } = useQuery({ queryKey: ["goals", "today"], queryFn: () => api.get<any>("/study/goals/today") })
 
+  const active = useQuery({
+    queryKey: activeStudyQueryKey,
+    queryFn: () => api.get<{ session: ActiveStudySession | null }>("/study/sessions", { active: true }),
+    refetchInterval: 5000,
+  })
   const [mode, setMode] = useState<"focus" | "break">("focus")
   const [focusMin, setFocusMin] = useState(25)
   const [breakMin, setBreakMin] = useState(5)
@@ -33,6 +40,7 @@ export function StudyView() {
   const [accrued, setAccrued] = useState(0) // minutes accrued this session (display)
   const sessionIdRef = useRef<string | null>(null)
   const startInFlightRef = useRef(false)
+  const stopInFlightRef = useRef(false)
   const startRequestRef = useRef<Promise<void> | null>(null)
   const phaseEndInFlightRef = useRef(false)
   const endsAtRef = useRef<number | null>(null)
@@ -49,7 +57,7 @@ export function StudyView() {
       // auto-flip to break
       setMode("break")
       setRemaining(breakMin * 60)
-      toast.success(`Focus done! +${focusMin * 10} XP pending. Take a ${breakMin}m break.`, { icon: <Coffee className="size-4" /> })
+      toast.success(`Focus complete. Take a ${breakMin}m break.`, { icon: <Coffee className="size-4" /> })
       playChime()
     } else {
       setMode("focus")
@@ -82,23 +90,8 @@ export function StudyView() {
     return () => window.clearInterval(interval)
   }, [running])
 
-  // on unload, bank the session
-  useEffect(() => {
-    const onUnload = () => {
-      if (sessionIdRef.current) navigator.sendBeacon(`/api/study/sessions/${sessionIdRef.current}/stop`)
-    }
-    window.addEventListener("beforeunload", onUnload)
-    return () => {
-      window.removeEventListener("beforeunload", onUnload)
-      if (sessionIdRef.current) {
-        // best effort bank
-        api.post(`/study/sessions/${sessionIdRef.current}/stop`).catch(() => {})
-      }
-    }
-  }, [])
-
   const start = async () => {
-    if (startInFlightRef.current) return
+    if (startInFlightRef.current || saving || active.isPending || active.isError || (active.data?.session && !sessionIdRef.current)) return
     startInFlightRef.current = true
     const startedAt = Date.now()
 
@@ -110,15 +103,17 @@ export function StudyView() {
     setRunning(true)
 
     if (!sessionIdRef.current) {
-      const request = api.post<{ sessionId: string }>("/study/sessions", { mode: "pomodoro" })
+      const request = api.post<{ sessionId: string }>("/study/sessions", { mode: "pomodoro", preventOverlap: true, intention })
         .then((res) => {
-        sessionIdRef.current = res.sessionId
+          sessionIdRef.current = res.sessionId
+          qc.setQueryData(activeStudyQueryKey, { session: { id: res.sessionId, roomId: null, startedAt: new Date(startedAt).toISOString() } })
         })
         .catch((e: any) => {
           // Do not leave a timer running if the server rejected the session.
           endsAtRef.current = null
           setRunning(false)
           setSessionStartedAt(null)
+          void qc.invalidateQueries({ queryKey: activeStudyQueryKey })
           toast.error(e.message || "Could not start study session")
         })
       startRequestRef.current = request
@@ -134,12 +129,17 @@ export function StudyView() {
     endsAtRef.current = null
     setRunning(false)
   }
-  const stop = async () => {
+  const stop = async (recoveredId?: string) => {
+    if (stopInFlightRef.current) return
+    stopInFlightRef.current = true
+    setSaving(true)
     setRunning(false)
+    endsAtRef.current = null
     if (startRequestRef.current) await startRequestRef.current
-    if (sessionIdRef.current) {
-      try {
-        const res = await api.post<{ durationMin: number; xpEarned: number; streak: number; awardedBadges: any[]; level: number; leveledUp: boolean }>(`/study/sessions/${sessionIdRef.current}/stop`)
+    const sessionId = sessionIdRef.current ?? recoveredId
+    try {
+      if (sessionId) {
+        const res = await api.post<{ durationMin: number; xpEarned: number; streak: number; awardedBadges: any[]; level: number; leveledUp: boolean }>(`/study/sessions/${sessionId}/stop`)
         const xp = res.xpEarned ?? 0
         toast.success(`Studied ${res.durationMin ?? 0}m · +${xp} XP${res.streak ? ` · 🔥 ${res.streak}d streak` : ""}`)
         if (res.awardedBadges?.length) {
@@ -148,15 +148,21 @@ export function StudyView() {
         } else if ((res.durationMin ?? 0) >= 25) {
           confetti.burst(60) // small celebration for a solid session
         }
-        if (res.leveledUp && res.level) {
-          confetti.burst(140)
-          setLevelUp({ level: res.level, open: true })
-        }
-        qc.invalidateQueries({ queryKey: ["goals"] })
-        qc.invalidateQueries({ queryKey: ["me"] })
-      } catch (e: any) { toast.error(e.message) }
+        sessionIdRef.current = null
+        qc.setQueryData(activeStudyQueryKey, { session: null })
+        void qc.invalidateQueries({ queryKey: ["goals"] })
+        void qc.invalidateQueries({ queryKey: ["study", "sessions"] })
+        void qc.invalidateQueries({ queryKey: ["journal"] })
+        void qc.invalidateQueries({ queryKey: ["profile", "me"] })
+        navigate(`/session-summary/${sessionId}`)
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save the session. Try again.")
+      return
+    } finally {
+      stopInFlightRef.current = false
+      setSaving(false)
     }
-    sessionIdRef.current = null
     setSessionStartedAt(null)
     setAccrued(0)
     setRound(0)
@@ -169,6 +175,7 @@ export function StudyView() {
     setRemaining((mode === "focus" ? focusMin : breakMin) * 60)
   }
 
+  const otherSession = sessionStartedAt === null ? active.data?.session : null
   const mm = String(Math.floor(remaining / 60)).padStart(2, "0")
   const ss = String(remaining % 60).padStart(2, "0")
   const totalSec = (mode === "focus" ? focusMin : breakMin) * 60
@@ -183,6 +190,18 @@ export function StudyView() {
           <p className="text-muted-foreground">A focused Pomodoro. Time is tracked server-side.</p>
         </div>
 
+        {active.isError && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center justify-center gap-3 text-sm">
+            <p>Could not check for an active session.</p>
+            <Button variant="outline" size="sm" onClick={() => void active.refetch()}>Retry</Button>
+          </div>
+        )}
+        {otherSession && (
+          <div role="status" className="mb-4 space-y-2 rounded-lg border bg-card p-4 text-center text-sm">
+            <p>{otherSession.roomId ? `You have an active session in ${otherSession.room?.name ?? "a live room"}.` : "A solo session is already active on your account. Save it here to finish and record it."}</p>
+            {!otherSession.roomId && <Button variant="outline" size="sm" onClick={() => void stop(otherSession.id)} disabled={saving}>{saving ? "Saving…" : "Save active session"}</Button>}
+          </div>
+        )}
         <Card className="overflow-hidden">
           <CardContent className="p-6 md:p-10">
             {/* Mode toggle */}
@@ -217,15 +236,17 @@ export function StudyView() {
               </div>
             </div>
 
+            {!sessionStartedAt && !otherSession && <div className="mx-auto mt-5 max-w-sm space-y-1.5"><label htmlFor="study-intention" className="text-sm font-medium">Private focus task <span className="font-normal text-muted-foreground">(optional)</span></label><Input id="study-intention" maxLength={280} placeholder="What will you work on?" value={intention} onChange={(event) => setIntention(event.target.value)} /></div>}
+            {sessionStartedAt && intention && <p className="mx-auto mt-4 max-w-sm break-words text-center text-sm">{intention}</p>}
             {/* Controls */}
-            <div className="flex justify-center gap-3 mt-8">
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
               {!running ? (
-                <Button size="lg" className="h-12 px-8 bg-brand-emerald hover:opacity-90" onClick={start}><Play className="size-5" /> {sessionStartedAt ? "Resume" : "Start"}</Button>
+                <Button size="lg" className="h-12 px-8 bg-brand-emerald hover:opacity-90" disabled={active.isPending || active.isError || Boolean(otherSession) || saving} onClick={start}><Play className="size-5" /> {sessionStartedAt ? "Resume" : "Start"}</Button>
               ) : (
                 <Button size="lg" variant="outline" className="h-12 px-8" onClick={pause}><Pause className="size-5" /> Pause</Button>
               )}
               <Button size="lg" variant="ghost" className="h-12 px-6" onClick={reset}><RotateCcw className="size-5" /> Reset</Button>
-              <Button size="lg" variant="destructive" className="h-12 px-8" onClick={stop} disabled={!sessionStartedAt}><Square className="size-5" /> Stop & save</Button>
+              <Button size="lg" variant="destructive" className="h-12 px-8" onClick={() => void stop()} disabled={!sessionStartedAt || saving}><Square className="size-5" /> {saving ? "Saving…" : "Stop & save"}</Button>
             </div>
 
             {/* Presets */}
@@ -243,7 +264,6 @@ export function StudyView() {
         {/* Live stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-6">
           <MiniStat icon={<TimerIcon className="size-4 text-brand-emerald" />} label="This session" value={`${accrued + (mode === "focus" && running ? Math.floor((totalSec - remaining) / 60) : 0)}m`} />
-          <MiniStat icon={<Zap className="size-4 text-amber-500" />} label="XP pending" value={`+${(accrued + (mode === "focus" && running ? Math.floor((totalSec - remaining) / 60) : 0)) * 10}`} />
           <MiniStat icon={<Target className="size-4 text-sky-600" />} label="Today's goal" value={`${goalPct.toFixed(0)}%`} />
           <MiniStat icon={<Flame className="size-4 text-orange-500" />} label="Streak" value={`${me?.streak?.current ?? 0}d`} />
         </div>
@@ -264,7 +284,6 @@ export function StudyView() {
         </div>
       </div>
       {confetti.ConfettiLayer}
-      <LevelUpModal level={levelUp.level} open={levelUp.open} onClose={() => setLevelUp({ level: 0, open: false })} />
     </div>
   )
 }

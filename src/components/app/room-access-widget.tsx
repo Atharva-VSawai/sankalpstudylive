@@ -1,6 +1,7 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
+import { formatAccessDate, formatRoomTime } from "@/lib/pricing"
 import { api } from "@/lib/api-client"
 import { Card, CardContent } from "@/components/ui/card"
 import { Clock, Crown, Infinity as InfinityIcon } from "lucide-react"
@@ -21,7 +22,7 @@ export function RoomAccessWidget() {
   if (!data) return null
 
   const paid = data.hasPaidAccess
-  const remaining = data.remainingFreeMin
+  const remaining = data.remainingFreeSeconds
   const exhausted = !paid && remaining === 0
 
   return (
@@ -39,7 +40,7 @@ export function RoomAccessWidget() {
               <div className="text-sm font-semibold">{data.planName}</div>
               <div className="text-xs text-muted-foreground">
                 {data.planExpiresAt
-                  ? `Unlimited rooms until ${new Date(data.planExpiresAt).toLocaleDateString("en-IN", { month: "short", day: "numeric", year: "numeric" })}`
+                  ? `Unlimited rooms until ${formatAccessDate(data.planExpiresAt)}`
                   : "Unlimited room access"}
               </div>
             </div>
@@ -64,8 +65,8 @@ export function RoomAccessWidget() {
               <Clock className="size-5 text-amber-500" />
             </span>
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold">{remaining} min remaining</div>
-              <div className="text-xs text-muted-foreground">of 30 free live-room minutes today</div>
+              <div className="text-sm font-semibold">{formatRoomTime(remaining)} of free room time left</div>
+              <div className="text-xs text-muted-foreground">Resets {formatAccessDate(data.windowResetsAt)}</div>
             </div>
             <Link to="/pricing">
               <Button size="sm" variant="outline">

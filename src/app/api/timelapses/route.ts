@@ -32,6 +32,7 @@ export async function GET(req: NextRequest) {
       status: true,
       visibility: true,
       failureReason: true,
+      thumbnailPath: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -42,7 +43,7 @@ export async function GET(req: NextRequest) {
   const nextCursor = hasNext ? items[items.length - 1].createdAt.toISOString() : null
 
   return ok({
-    timelapses: items,
+    timelapses: items.map(({ thumbnailPath, ...timelapse }) => ({ ...timelapse, hasThumbnail: Boolean(thumbnailPath) })),
     nextCursor,
   })
 }

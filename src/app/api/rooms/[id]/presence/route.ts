@@ -1,3 +1,4 @@
+import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
@@ -140,7 +141,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const p = joinRoom(id, {
     userId: ctx.userId,
     username: profile.username,
-    displayName: profile.displayName,
+    displayName: publicDisplayName(profile.displayName),
     avatarUrl: profile.avatarUrl ?? undefined,
     micOn: false,
     camOn: body?.camOn ?? false,
@@ -148,7 +149,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     role: role as any,
     joinedAt: Date.now(),
   })
-  await db.roomMember.updateMany({ where: { roomId: id, userId: ctx.userId, leftAt: null }, data: { lastSeenAt: new Date() } })
+  await db.roomMember.updateMany({ where: { roomId: id, userId: ctx.userId }, data: { leftAt: null, lastSeenAt: new Date() } })
 
   const count = listParticipants(id).length
   await db.room.update({ where: { id }, data: { participantCount: count } })

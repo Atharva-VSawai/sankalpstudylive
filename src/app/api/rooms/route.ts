@@ -1,7 +1,9 @@
+import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, unauthorized, badRequest, forbidden, getAuth } from "@/lib/api"
 import { randomBytes } from "crypto"
+import { isGeneralStudyRoom } from "@/lib/room-access"
 import { communityOrderIndex } from "@/lib/community-order"
 
 // GET /api/rooms — discover live + listed rooms
@@ -17,12 +19,13 @@ export async function GET(req: NextRequest) {
   // Public discovery: only show DEFAULT (official) and CUSTOM (user-created) rooms.
   // TEST rooms are excluded from public discovery.
   const where: any = { isListed: true, roomType: { not: "TEST" } }
+  if (url.searchParams.get("public") === "true") where.isPrivate = false
   if (communityId) where.communityId = communityId
   if (onlyLive) where.isLive = true
   if (onlyLive) {
     where.members = { some: { leftAt: null, lastSeenAt: { gt: activeSince } } }
   }
-  if (q) where.name = { contains: q }
+  if (q) where.name = { contains: q, mode: "insensitive" }
 
   const [rooms, total] = await Promise.all([
     db.room.findMany({
@@ -48,6 +51,8 @@ export async function GET(req: NextRequest) {
       name: r.name,
       description: r.description,
       isLive: r.isLive && r._count.members > 0,
+      acceptsParticipants: r.isLive,
+      requiresMembership: r.communityId !== null && !isGeneralStudyRoom(r),
       isPrivate: r.isPrivate,
       isDefaultRoom: r.isDefaultRoom,
       roomType: r.roomType,
@@ -59,7 +64,7 @@ export async function GET(req: NextRequest) {
       owner: {
         id: r.owner.id,
         username: r.owner.profile?.username ?? null,
-        displayName: r.owner.profile?.displayName ?? null,
+        displayName: publicDisplayName(r.owner.profile?.displayName, "Host"),
         avatarUrl: r.owner.profile?.avatarUrl ?? null,
       },
     })).sort((a, b) => {
@@ -160,7 +165,7 @@ export async function POST(req: NextRequest) {
       owner: {
         id: room.owner.id,
         username: room.owner.profile?.username ?? null,
-        displayName: room.owner.profile?.displayName ?? null,
+        displayName: publicDisplayName(room.owner.profile?.displayName, "Host"),
         avatarUrl: room.owner.profile?.avatarUrl ?? null,
       },
     },

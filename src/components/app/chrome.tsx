@@ -176,8 +176,8 @@ export function AppSidebar() {
       )}
       <div className="mt-auto pt-4">
         <Link to="/pricing" className="block rounded-xl border bg-accent/40 p-3 hover:bg-accent transition-colors">
-          <div className="flex items-center gap-2 text-sm font-semibold"><Crown className="size-4 text-accent-foreground" /> Go Sankalp Plus</div>
-          <p className="text-xs text-muted-foreground mt-1">Unlimited rooms, deep analytics.</p>
+          <div className="flex items-center gap-2 text-sm font-semibold"><Crown className="size-4 text-accent-foreground" /> Room access plans</div>
+          <p className="text-xs text-muted-foreground mt-1">Unlimited live-room time with a paid plan.</p>
         </Link>
       </div>
     </aside>
@@ -189,18 +189,19 @@ export function MobileNav() {
   const path = route.path === "/" ? "/" : `/${route.segments.join("/")}`
   const items: { to: string; label: string; icon: React.ReactNode }[] = [
     { to: "/dashboard", label: "Home", icon: <LayoutDashboard className="size-5" /> },
+    { to: "/study", label: "Study", icon: <BookOpen className="size-5" /> },
     { to: "/rooms", label: "Rooms", icon: <Video className="size-5" /> },
     { to: "/communities", label: "Groups", icon: <Users className="size-5" /> },
     { to: "/leaderboard", label: "Ranks", icon: <Trophy className="size-5" /> },
     { to: "/profile", label: "Me", icon: <User className="size-5" /> },
   ]
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-      <div className="grid grid-cols-5 h-16">
+    <nav aria-label="Main mobile navigation" className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <div className="grid grid-cols-6 h-16">
         {items.map((it) => {
           const active = path === it.to || path.startsWith(it.to + "/")
           return (
-            <button key={it.to} onClick={() => navigate(it.to)} className={`flex flex-col items-center justify-center gap-0.5 text-[11px] ${active ? "text-brand-emerald" : "text-muted-foreground"}`}>
+            <button key={it.to} aria-current={active ? "page" : undefined} onClick={() => navigate(it.to)} className={`flex flex-col items-center justify-center gap-0.5 text-[11px] ${active ? "text-brand-emerald" : "text-muted-foreground"}`}>
               {it.icon}
               <span>{it.label}</span>
             </button>

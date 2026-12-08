@@ -1,3 +1,4 @@
+import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, notFound, unauthorized, forbidden, badRequest, getAuth, isModerator } from "@/lib/api"
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       owner: {
         id: room.owner.id,
         username: room.owner.profile?.username ?? null,
-        displayName: room.owner.profile?.displayName ?? null,
+        displayName: publicDisplayName(room.owner.profile?.displayName, "Host"),
         avatarUrl: room.owner.profile?.avatarUrl ?? null,
       },
     },

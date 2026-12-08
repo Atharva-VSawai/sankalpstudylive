@@ -1,12 +1,16 @@
 "use client"
 
+import { publicDisplayName } from "@/lib/public-display-name"
 import { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { api, getToken } from "@/lib/api-client"
+import { formatAccessDate, formatRoomTime as fmt } from "@/lib/pricing"
+import { api, ApiError, getToken } from "@/lib/api-client"
+import { ReportDialog } from "@/components/app/report-dialog"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Avatar } from "@/components/app/brand"
 import { useRouter, Link } from "@/lib/router"
 import { useAuth } from "@/lib/auth-context"
-import { Video, VideoOff, PhoneOff, Play, Pause, Square, RotateCcw, Settings2, ChevronLeft, Coffee, Timer as TimerIcon, Headphones, SkipForward, Pin, PinOff, Maximize2, Minimize2, Clock, Lock, Zap, Calendar, Crown, ArrowRight, X, Sparkles, Activity, Loader2, Camera, Film } from "lucide-react"
+import { Flag, Video, VideoOff, PhoneOff, Play, Pause, Square, RotateCcw, Settings2, ChevronLeft, Coffee, Timer as TimerIcon, Headphones, SkipForward, Pin, PinOff, Maximize2, Minimize2, Clock, Lock, Zap, Calendar, Crown, ArrowRight, X, Sparkles, Activity, Loader2, Camera, Film } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { AmbientSounds } from "@/components/app/ambient-sounds"
@@ -26,14 +30,6 @@ const PRESETS: { label: string; config: PomodoroConfig }[] = [
   { label: "90 / 20", config: { focusMin: 90, breakMin: 20, longBreakMin: 30, rounds: 3 } },
 ]
 
-// Format seconds as MM:SS for the free-time countdown.
-function fmt(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds))
-  const m = Math.floor(s / 60)
-  const r = s % 60
-  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`
-}
-
 function leaveLiveRoom(roomId: string, sessionId: string, signal?: AbortSignal) {
   return api.post<{ durationMin?: number }>(
     "/rooms/" + roomId + "/presence",
@@ -45,10 +41,11 @@ function leaveLiveRoom(roomId: string, sessionId: string, signal?: AbortSignal) 
 export function RoomView({ id }: { id: string }) {
   const { me } = useAuth()
   const userId = me?.id
+  const pendingLeaveKey = `sankalp_pending_room_leave:${userId}:${id}`
   const { navigate } = useRouter()
   const qc = useQueryClient()
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["room", id],
     queryFn: () => api.get<{ room: any }>(`/rooms/${id}`),
   })
@@ -60,8 +57,12 @@ export function RoomView({ id }: { id: string }) {
   const [camOn, setCamOn] = useState(false)
   const [finalizing, setFinalizing] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const settingsButtonRef = useRef<HTMLButtonElement>(null)
   const [showAmbient, setShowAmbient] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ code: string; message: string } | null>(null)
+  const [phase, setPhase] = useState("Checking room access…")
+  const [admitted, setAdmitted] = useState(false)
+  const [retry, setRetry] = useState(0)
   const [pinnedId, setPinnedId] = useState<string | null>(null)
   const lkRoomRef = useRef<Room | null>(null)
   const sessionIdRef = useRef<string | null>(null)
@@ -158,8 +159,24 @@ export function RoomView({ id }: { id: string }) {
     const isActiveAttempt = () => !cancelled && connectionAttemptRef.current === attempt && !cleanupStartedRef.current
 
     async function connect() {
+      if (!isActiveAttempt()) return
       try {
         setError(null)
+        setAdmitted(false)
+        setExhausted(false)
+        setParticipants([])
+        setCamOn(false)
+        setPinnedId(null)
+        setConnectionState(ConnectionState.Disconnected)
+        setPhase("Checking room access…")
+        let leftOnReload: string | null = null
+        try { leftOnReload = sessionStorage.getItem(pendingLeaveKey) } catch {}
+        if (leftOnReload) {
+          setPhase("Finishing your previous room session…")
+          await leaveLiveRoom(id, leftOnReload, AbortSignal.timeout(45_000))
+          try { sessionStorage.removeItem(pendingLeaveKey) } catch {}
+          if (!isActiveAttempt()) return
+        }
         // 1. Request token from Sankalp backend. The server is the source of
         // truth for the free allowance — it refuses to issue a token when the
         // global 30-min/24h allowance is exhausted. The token response also
@@ -175,6 +192,7 @@ export function RoomView({ id }: { id: string }) {
         const tokenRes = await api.post<TokenRes>("/rooms/" + id + "/token", {})
 
         if (!isActiveAttempt()) return
+        setPhase("Connecting to study room…")
         setEntitlement(tokenRes.entitlement)
         // The server-authoritative video-quality policy. The client applies
         // these caps via LiveKit APIs; a malicious client that changes these
@@ -239,10 +257,9 @@ export function RoomView({ id }: { id: string }) {
             clearInterval(heartbeatRef.current)
             clearInterval(qualityReassertRef.current)
             setFreeTimeEndsAt(null)
-            setError("Disconnected from the room.")
-            void leaveLiveRoom(id, sessionId).then(() => {
-              if (sessionIdRef.current === sessionId) sessionIdRef.current = null
-            }).catch(() => {})
+            setAdmitted(false)
+            setError({ code: "DISCONNECTED", message: "Disconnected from the room." })
+            void leaveLiveRoom(id, sessionId).catch(() => {})
           }
         })
         lkRoom.on(RoomEvent.Reconnecting, () => setConnectionState(ConnectionState.Reconnecting))
@@ -261,18 +278,19 @@ export function RoomView({ id }: { id: string }) {
         // before our TrackSubscribed listener was registered (race safety).
         applyPolicyToAllRemoteTracks(lkRoom, policy)
 
-        // Keep the server-side waiting-room count in sync with the actual
-        // LiveKit connection. This is bookkeeping only: it must not delay
-        // participant listeners or the first video frame.
+        // Study controls become available only after the server confirms attendance.
+        setPhase("Confirming room entry…")
         const presenceRes = await api.post<{ sessionId: string; entitlement: Ent }>("/rooms/" + id + "/presence", { camOn: false })
         if (!isActiveAttempt() || lkRoom.state === ConnectionState.Disconnected) {
           // Close only this stale attempt's session. A participant-wide leave
           // here could accidentally remove a newer connection for the same user.
           void leaveLiveRoom(id, presenceRes.sessionId).catch(() => {})
-          lkRoom.disconnect()
+          void lkRoom.disconnect()
+          if (isActiveAttempt()) setError({ code: "DISCONNECTED", message: "The connection ended during room entry." })
           return
         }
         sessionIdRef.current = presenceRes.sessionId
+        setAdmitted(true)
         timelapseStudySessionIdRef.current = presenceRes.sessionId
         setEntitlement(presenceRes.entitlement)
         warningShownRef.current = presenceRes.entitlement.warningShown
@@ -322,11 +340,12 @@ export function RoomView({ id }: { id: string }) {
             setEntitlement(hb)
             if (hb.exhausted || hb.timedOut) {
               sessionIdRef.current = null
+              setAdmitted(false)
               clearInterval(heartbeatRef.current)
               clearInterval(qualityReassertRef.current)
               setFreeTimeEndsAt(null)
               setExhausted(!!hb.exhausted)
-              if (!hb.exhausted) setError("Connection timed out. Rejoin to continue.")
+              if (!hb.exhausted) setError({ code: "DISCONNECTED", message: "The room connection timed out." })
               void lkRoom.disconnect()
               return
             }
@@ -343,22 +362,24 @@ export function RoomView({ id }: { id: string }) {
         heartbeatRef.current = setInterval(checkAllowance, 20000)
 
         toast.success("Connected to study room")
-      } catch (e: any) {
+      } catch (e) {
         // Ignore failures from stale attempts during a route/auth remount.
         // Only the currently active connection may update the error banner.
         if (!isActiveAttempt()) return
         void lkRoomRef.current?.disconnect()
-        if (e?.code === "FREE_ALLOWANCE_EXHAUSTED") {
+        if (e instanceof ApiError && e.code === "FREE_ALLOWANCE_EXHAUSTED") {
           toast.error("Your 30 free minutes are over. Get a pass to join live rooms.")
           setExhausted(true)
         } else {
-          setError(e.message || "Failed to connect to room")
-          toast.error(e.message || "Failed to connect to room")
+          setError({
+            code: e instanceof ApiError ? e.code : "DISCONNECTED",
+            message: e instanceof ApiError ? e.message : "Could not connect to the room.",
+          })
         }
       }
     }
 
-    connect()
+    queueMicrotask(() => void connect())
 
     return () => {
       cancelled = true
@@ -374,18 +395,23 @@ export function RoomView({ id }: { id: string }) {
       sessionIdRef.current = null
       if (sessionId) void leaveLiveRoom(id, sessionId).catch(() => {})
     }
-  }, [userId, id])
+  }, [userId, id, retry, pendingLeaveKey])
 
   // ── Cleanup on unmount ──
   useEffect(() => {
     const onUnload = () => {
       const sessionId = sessionIdRef.current
-      if (sessionId) void leaveLiveRoom(id, sessionId).catch(() => {})
+      if (sessionId) {
+        // A reload can outrun keepalive. Replay only the exact previous tab's
+        // leave before requesting a fresh admission.
+        try { sessionStorage.setItem(pendingLeaveKey, sessionId) } catch {}
+        void leaveLiveRoom(id, sessionId).catch(() => {})
+      }
       void lkRoomRef.current?.disconnect()
     }
     window.addEventListener("pagehide", onUnload)
     return () => window.removeEventListener("pagehide", onUnload)
-  }, [id])
+  }, [id, pendingLeaveKey])
 
   // ── Tick for Pomodoro display ──
   useEffect(() => {
@@ -541,7 +567,7 @@ export function RoomView({ id }: { id: string }) {
   }, [])
 
   // ── Leave room ──
-  const leave = useCallback(async () => {
+  const leave = useCallback(async (rejoin = false) => {
     if (cleanupStartedRef.current) return
     cleanupStartedRef.current = true
     const attempt = connectionAttemptRef.current
@@ -549,6 +575,12 @@ export function RoomView({ id }: { id: string }) {
     clearInterval(heartbeatRef.current)
     clearInterval(qualityReassertRef.current)
     setFreeTimeEndsAt(null)
+    setAdmitted(false)
+    setShowTimelapsePrompt(false)
+    setShowWarning(false)
+    setShowQualityUpsell(false)
+    setShowSettings(false)
+    setShowAmbient(false)
     void finalizeTimelapseAndUpload()
     void lkRoomRef.current?.disconnect()
     lkRoomRef.current = null
@@ -556,21 +588,34 @@ export function RoomView({ id }: { id: string }) {
     try {
       if (sessionId) {
         setFinalizing(true)
-        const result = await leaveLiveRoom(id, sessionId, AbortSignal.timeout(8000))
+        const result = await leaveLiveRoom(id, sessionId, AbortSignal.timeout(45_000))
         if (sessionIdRef.current === sessionId) sessionIdRef.current = null
         if (result.durationMin && result.durationMin > 0) summaryId = sessionId
       }
     } catch {
       if (connectionAttemptRef.current === attempt) {
-        toast.error("You left the room. We couldn't confirm that the session was saved.")
-      }
-    } finally {
-      void qc.invalidateQueries({ queryKey: ["rooms"] })
-      void qc.invalidateQueries({ queryKey: ["room-usage"] })
-      if (connectionAttemptRef.current === attempt) {
+        cleanupStartedRef.current = false
         setFinalizing(false)
-        navigate(summaryId ? "/session-summary/" + summaryId : "/rooms")
+        setError({ code: "SAVE_FAILED", message: "We couldn’t confirm your session was saved. Retry to finish leaving the room." })
       }
+      return
+    }
+    void qc.invalidateQueries({ queryKey: ["rooms"] })
+    void qc.invalidateQueries({ queryKey: ["room-usage"] })
+    if (connectionAttemptRef.current !== attempt) return
+    setFinalizing(false)
+    if (rejoin) {
+      setPomoState("ready")
+      setEndsAt(null)
+      setPausedRemaining(null)
+      setCompletedRounds(0)
+      roomEnteredAtRef.current = null
+      qualityUpsellShownRef.current = false
+      timelapsePromptShownRef.current = false
+      setError(null)
+      setRetry((value) => value + 1)
+    } else {
+      navigate(summaryId ? "/session-summary/" + summaryId : "/rooms")
     }
   }, [id, navigate, qc, finalizeTimelapseAndUpload])
 
@@ -676,18 +721,28 @@ export function RoomView({ id }: { id: string }) {
 
   const saveConfig = async (cfg: PomodoroConfig) => { setConfig(cfg); setShowSettings(false); try { await api.put("/pomodoro/settings", cfg); toast.success("Pomodoro settings saved") } catch (e: any) { toast.error(e.message) } }
 
-  if (isLoading) return <div className="p-10 text-center text-muted-foreground">Loading room…</div>
-  if (!room) return <div className="p-10 text-center text-muted-foreground">Room not found. <Link className="text-brand-emerald" to="/rooms">Back to rooms</Link></div>
+  if (isLoading && !admitted && !error) return <div className="p-10 text-center text-muted-foreground">Loading room…</div>
+  if (isError && !room && !admitted && !error && !finalizing) return (
+    <div className="space-y-4 p-10 text-center">
+      <p role="alert">Could not load room details.</p>
+      <button type="button" className="underline" onClick={() => void refetch()}>Retry loading room</button>
+      <Link className="ml-4 text-brand-emerald" to="/rooms">Back to rooms</Link>
+    </div>
+  )
 
   const count = participants.length
-  const isConnected = connectionState === ConnectionState.Connected || connectionState === ConnectionState.Reconnecting
+  const isConnected = admitted && !error && !finalizing && connectionState === ConnectionState.Connected
+  const status = connectionState === ConnectionState.Reconnecting || connectionState === ConnectionState.SignalReconnecting
+    ? "Reconnecting…"
+    : phase
+  const community = room?.community
 
   return (
-    <div className="flex flex-col h-screen bg-background">
+    <div className="flex flex-col h-dvh bg-background">
       {/* ── Minimal header ── */}
       <div className="flex items-center justify-between px-4 h-14 border-b bg-card/60 backdrop-blur">
         <div className="flex items-center gap-3">
-          <button onClick={leave} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+          <button onClick={() => void leave()} disabled={finalizing} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
             <ChevronLeft className="size-4" /> Back
           </button>
           {/* ── Free-user countdown (top-left, server-authoritative) ── */}
@@ -701,7 +756,7 @@ export function RoomView({ id }: { id: string }) {
                   ? "bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400"
                   : "bg-muted text-muted-foreground"
               )}
-              title={`Free study time: ${fmt(displayedFreeSeconds)} · resets ${new Date(entitlement.windowResetsAt).toLocaleString("en-IN")}`}
+              title={`Free study time: ${fmt(displayedFreeSeconds)} · resets ${formatAccessDate(entitlement.windowResetsAt)}`}
             >
               <Clock className="size-3.5" />
               Free study time: {fmt(displayedFreeSeconds)}
@@ -709,15 +764,15 @@ export function RoomView({ id }: { id: string }) {
           )}
         </div>
         <div className="text-center min-w-0 flex-1 px-2">
-          <h1 className="font-semibold truncate text-sm md:text-base">{room.name}</h1>
+          <h1 className="font-semibold truncate text-sm md:text-base">{room?.name ?? "Study room"}</h1>
           <p className="text-[10px] text-muted-foreground">
-            {count} {count === 1 ? "student" : "students"} studying · Silent focus room
-            {connectionState === ConnectionState.Reconnecting && " · Reconnecting…"}
+            {isConnected ? `${count} ${count === 1 ? "student" : "students"} studying · ` : ""}Silent focus room
           </p>
         </div>
         <div className="flex items-center justify-end gap-2 min-w-16">
-          {canEndRoom && (
-            <button onClick={endRoom} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10" title="End room">
+          {isConnected && <ReportDialog title="Report room" target={{ reportedRoomId: id }} trigger={<button type="button" aria-label="Report room" title="Report room" className="rounded-md p-2 text-muted-foreground hover:bg-accent"><Flag className="size-4" /></button>} />}
+          {isConnected && canEndRoom && (
+            <button onClick={endRoom} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10" aria-label="End room" title="End room">
               <Square className="size-3.5" /> <span className="hidden sm:inline">End room</span>
             </button>
           )}
@@ -725,18 +780,28 @@ export function RoomView({ id }: { id: string }) {
         </div>
       </div>
 
-      {/* ── Error state ── */}
-      {error && (
-        <div className="p-4 bg-destructive/10 text-destructive text-sm text-center">
-          {error}
-        </div>
-      )}
-
       {/* ── Participant grid (real LiveKit participants, virtualized) ── */}
       <div className="flex-1 overflow-hidden p-2 md:p-3">
         {!isConnected ? (
-          <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
-            {connectionState === ConnectionState.SignalReconnecting ? "Reconnecting…" : "Connecting to study room…"}
+          <div className="flex h-full flex-col items-center justify-center gap-4 px-4 text-center text-sm">
+            {finalizing ? (
+              <p role="status" className="inline-flex items-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Saving your session…</p>
+            ) : error ? (
+              <>
+                <p role="alert" className="max-w-sm text-destructive">{error.message}</p>
+                {error.code === "LIVE_ROOM_ALREADY_ACTIVE" && <p className="max-w-sm text-muted-foreground">End the session in the other tab or device, then retry. If it disconnected, retry after its heartbeat expires.</p>}
+                <div className="flex flex-wrap justify-center gap-3">
+                  {error.code === "NOT_MEMBER" && community ? (
+                    <Link to={`/communities/${community.slug}?room=${encodeURIComponent(id)}`} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">Join {community.name}</Link>
+                  ) : error.code === "SAVE_FAILED" ? (
+                    <button onClick={() => void leave()} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">Retry saving session</button>
+                  ) : (
+                    <button onClick={() => void leave(true)} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">Retry connection</button>
+                  )}
+                  {error.code !== "SAVE_FAILED" && <button onClick={() => void leave()} className="rounded-lg border px-4 py-2">Back to rooms</button>}
+                </div>
+              </>
+            ) : !exhausted && <p role="status" className="text-muted-foreground">{status}</p>}
           </div>
         ) : count === 0 ? (
           <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
@@ -770,7 +835,7 @@ export function RoomView({ id }: { id: string }) {
       </div>
 
       {/* ── Pomodoro + controls bar ── */}
-      <div className="border-t bg-card/80 backdrop-blur">
+      {isConnected && <div className="border-t bg-card/80 backdrop-blur">
         <div className="flex items-center justify-center gap-4 py-2 px-4">
           <div className="text-center">
             <div className={cn("text-[10px] font-bold tracking-widest uppercase",
@@ -787,25 +852,24 @@ export function RoomView({ id }: { id: string }) {
           {pomoState === "focusing" && <button onClick={pause} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-amber-500 text-white text-sm font-medium hover:opacity-90"><Pause className="size-4" /> Pause</button>}
           {pomoState === "paused" && <button onClick={resume} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-brand-emerald text-white text-sm font-medium hover:opacity-90"><Play className="size-4" /> Resume</button>}
           {(pomoState === "short_break" || pomoState === "long_break") && <button onClick={skipBreak} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-muted text-muted-foreground text-sm font-medium hover:bg-accent"><SkipForward className="size-4" /> Skip Break</button>}
-          {pomoState !== "ready" && <button onClick={reset} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-muted-foreground text-sm hover:bg-accent" title="Reset"><RotateCcw className="size-4" /></button>}
-          <button onClick={() => setShowSettings(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-muted-foreground text-sm hover:bg-accent" title="Customize Pomodoro"><Settings2 className="size-4" /></button>
+          {pomoState !== "ready" && <button onClick={reset} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-muted-foreground text-sm hover:bg-accent" title="Reset timer" aria-label="Reset timer"><RotateCcw className="size-4" /></button>}
+          <button ref={settingsButtonRef} onClick={() => setShowSettings(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-muted-foreground text-sm hover:bg-accent" title="Customize Pomodoro" aria-label="Customize Pomodoro"><Settings2 className="size-4" /></button>
         </div>
         <div className="flex items-center justify-center gap-3 py-2 border-t" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
           <ControlBtn active={camOn} onClick={toggleCam} on={<Video className="size-5" />} off={<VideoOff className="size-5" />} label={camOn ? "Stop video" : "Camera"} />
           <ControlBtn active={timelapseRecording} onClick={toggleTimelapse} on={<Film className="size-5" />} off={<Film className="size-5" />} label={timelapseRecording ? "Stop timelapse" : "Timelapse"} />
           <ControlBtn active={showAmbient} onClick={() => setShowAmbient(!showAmbient)} on={<Headphones className="size-5" />} off={<Headphones className="size-5" />} label="Ambient" />
-          <button onClick={leave} disabled={finalizing} className="inline-flex items-center justify-center size-11 rounded-full bg-destructive text-white hover:bg-destructive/90 transition-colors disabled:cursor-wait disabled:opacity-60" title="End Session" aria-label="End Session"><PhoneOff className="size-5" /></button>
+          <button onClick={() => void leave()} disabled={finalizing} className="inline-flex items-center justify-center size-11 rounded-full bg-destructive text-white hover:bg-destructive/90 transition-colors disabled:cursor-wait disabled:opacity-60" title="End Session" aria-label="End Session"><PhoneOff className="size-5" /></button>
         </div>
-        {finalizing && <div role="status" className="flex items-center justify-center gap-2 border-t px-4 py-3 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Saving your session…</div>}
-      </div>
+      </div>}
 
       {/* ── Ambient sounds popover ── */}
-      {showAmbient && <div className="absolute bottom-24 right-3 w-56 z-30"><AmbientSounds compact /></div>}
+      {isConnected && showAmbient && <div className="absolute bottom-24 right-3 w-56 z-30"><AmbientSounds compact /></div>}
       {/* ── Pomodoro settings dialog ── */}
-      {showSettings && <PomodoroSettings config={config} onSave={saveConfig} onClose={() => setShowSettings(false)} />}
+      {isConnected && showSettings && <PomodoroSettings config={config} onSave={saveConfig} onClose={() => setShowSettings(false)} onRestoreFocus={() => settingsButtonRef.current?.focus()} />}
 
       {/* ── 5-minute free-allowance warning (shown ONCE per window) ── */}
-      {showWarning && !entitlement?.isPaid && (
+      {isConnected && showWarning && !entitlement?.isPaid && (
         <FreeWarningModal
           remaining={displayedFreeSeconds ?? 0}
           resetsAt={entitlement?.windowResetsAt}
@@ -815,7 +879,7 @@ export function RoomView({ id }: { id: string }) {
       )}
 
       {/* ── Study Timelapse opt-in prompt (shown ONCE on join, if supported) ── */}
-      {showTimelapsePrompt && !exhausted && (
+      {isConnected && showTimelapsePrompt && (
         <TimelapsePromptModal onEnable={startTimelapse} onDismiss={dismissTimelapsePrompt} />
       )}
 
@@ -837,7 +901,7 @@ export function RoomView({ id }: { id: string }) {
       {/* ── 5-minute video-quality upsell (free users, shown ONCE per room session) ── */}
       {/* DISTINCT from the 5-min-remaining warning above. Non-blocking; does NOT
           add minutes, reset the allowance, or interrupt the room. */}
-      {showQualityUpsell && !entitlement?.isPaid && !exhausted && !showWarning && (
+      {isConnected && showQualityUpsell && !entitlement?.isPaid && !exhausted && !showWarning && (
         <QualityUpsellModal
           onClose={() => setShowQualityUpsell(false)}
           onUpgrade={() => { setShowQualityUpsell(false); navigate("/pricing") }}
@@ -950,7 +1014,7 @@ function ParticipantTile({
     }
   }, [participant])
 
-  const name = participant.name || participant.identity
+  const name = publicDisplayName(participant.name)
   const initials = name.split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase()
   const canPin = !!onPin && !!onUnpin
 
@@ -1420,7 +1484,7 @@ function responsiveGridClass(n: number): string {
 }
 
 // ── Pomodoro settings dialog ──
-function PomodoroSettings({ config, onSave, onClose }: { config: PomodoroConfig; onSave: (c: PomodoroConfig) => void; onClose: () => void }) {
+function PomodoroSettings({ config, onSave, onClose, onRestoreFocus }: { config: PomodoroConfig; onSave: (c: PomodoroConfig) => void; onClose: () => void; onRestoreFocus: () => void }) {
   const [focusMin, setFocusMin] = useState(String(config.focusMin))
   const [breakMin, setBreakMin] = useState(String(config.breakMin))
   const [longBreakMin, setLongBreakMin] = useState(String(config.longBreakMin))
@@ -1438,20 +1502,21 @@ function PomodoroSettings({ config, onSave, onClose }: { config: PomodoroConfig;
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-card rounded-xl shadow-2xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-        <h3 className="font-semibold flex items-center gap-2"><Settings2 className="size-5 text-brand-emerald" /> Pomodoro Settings</h3>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" onCloseAutoFocus={(event) => { event.preventDefault(); onRestoreFocus() }}>
+        <DialogTitle className="flex items-center gap-2"><Settings2 className="size-5 text-brand-emerald" /> Pomodoro settings</DialogTitle>
+        <DialogDescription>Pause and reset control your personal timer. Room attendance and free room time continue until you leave.</DialogDescription>
         <div><div className="text-xs text-muted-foreground mb-1.5">Presets</div><div className="flex flex-wrap gap-1.5">{PRESETS.map((p) => <button key={p.label} onClick={() => applyPreset(p.config)} className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-accent transition-colors">{p.label}</button>)}</div></div>
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1"><label className="text-xs text-muted-foreground">Focus (min)</label><input type="number" value={focusMin} onChange={(e) => setFocusMin(e.target.value)} min={1} max={180} className="w-full h-9 rounded-md border bg-background px-3 text-sm" /></div>
-          <div className="space-y-1"><label className="text-xs text-muted-foreground">Short Break (min)</label><input type="number" value={breakMin} onChange={(e) => setBreakMin(e.target.value)} min={1} max={60} className="w-full h-9 rounded-md border bg-background px-3 text-sm" /></div>
-          <div className="space-y-1"><label className="text-xs text-muted-foreground">Long Break (min)</label><input type="number" value={longBreakMin} onChange={(e) => setLongBreakMin(e.target.value)} min={1} max={60} className="w-full h-9 rounded-md border bg-background px-3 text-sm" /></div>
-          <div className="space-y-1"><label className="text-xs text-muted-foreground">Long break after</label><input type="number" value={rounds} onChange={(e) => setRounds(e.target.value)} min={1} max={12} className="w-full h-9 rounded-md border bg-background px-3 text-sm" /></div>
+          <div className="space-y-1"><label htmlFor="room-focusMin" className="text-xs text-muted-foreground">Focus (min)</label><input id="room-focusMin" type="number" value={focusMin} onChange={(e) => setFocusMin(e.target.value)} min={1} max={180} className="w-full h-9 rounded-md border bg-background px-3 text-sm" /></div>
+          <div className="space-y-1"><label htmlFor="room-breakMin" className="text-xs text-muted-foreground">Short Break (min)</label><input id="room-breakMin" type="number" value={breakMin} onChange={(e) => setBreakMin(e.target.value)} min={1} max={60} className="w-full h-9 rounded-md border bg-background px-3 text-sm" /></div>
+          <div className="space-y-1"><label htmlFor="room-longBreakMin" className="text-xs text-muted-foreground">Long Break (min)</label><input id="room-longBreakMin" type="number" value={longBreakMin} onChange={(e) => setLongBreakMin(e.target.value)} min={1} max={60} className="w-full h-9 rounded-md border bg-background px-3 text-sm" /></div>
+          <div className="space-y-1"><label htmlFor="room-rounds" className="text-xs text-muted-foreground">Long break after</label><input id="room-rounds" type="number" value={rounds} onChange={(e) => setRounds(e.target.value)} min={1} max={12} className="w-full h-9 rounded-md border bg-background px-3 text-sm" /></div>
         </div>
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <div className="flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm hover:bg-accent">Cancel</button><button onClick={save} className="px-4 py-2 rounded-lg bg-brand-emerald text-white text-sm font-medium hover:opacity-90">Save Settings</button></div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -1481,16 +1546,16 @@ function FreeWarningModal({ remaining, resetsAt, onClose, onUpgrade }: {
         </div>
         <h3 className="text-lg font-bold">5 minutes of free study time remaining today</h3>
         <p className="text-sm text-muted-foreground">
-          Continue studying with a paid plan. Your free allowance resets in{" "}
-            {resetsAt ? new Date(resetsAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "24 hours"}.
+          Continue studying with a paid plan. Your free allowance resets at{" "}
+            {resetsAt ? formatAccessDate(resetsAt) : "24 hours"}.
         </p>
         <div className="rounded-lg bg-muted px-3 py-2 text-center">
           <span className="font-mono tabular-nums text-2xl font-bold text-amber-600 dark:text-amber-400">{fmt(remaining)}</span>
-          <span className="block text-xs text-muted-foreground mt-1">remaining today</span>
+          <span className="block text-xs text-muted-foreground mt-1">remaining in this window</span>
         </div>
         <div className="flex flex-col gap-2">
           <button onClick={onUpgrade} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-brand-emerald text-white text-sm font-medium hover:opacity-90">
-            <Zap className="size-4" /> Get Daily Pass — ₹14 / day
+            <Zap className="size-4" /> Get Focus Pass · ₹14 for 24 hours
           </button>
           <button onClick={onUpgrade} className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border text-sm font-medium hover:bg-accent">
             View Other Plans
@@ -1555,13 +1620,13 @@ function ExhaustedOverlay({ resetsAt, onPlan, onSolo }: {
           <p className="text-muted-foreground">Get back to your study room with a plan.</p>
           {resetsAt && (
             <p className="text-xs text-muted-foreground">
-              Free access resets {new Date(resetsAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.
+              Free access resets {formatAccessDate(resetsAt)}.
             </p>
           )}
         </div>
         <div className="flex flex-col gap-2">
           <button onClick={onPlan} className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-brand-emerald text-white text-sm font-medium hover:opacity-90">
-            <Zap className="size-4" /> Get Daily Pass — ₹14 / day
+            <Zap className="size-4" /> Get Focus Pass · ₹14 for 24 hours
           </button>
           <button onClick={onPlan} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium hover:bg-accent">
             <ArrowRight className="size-4" /> View Other Plans

@@ -26,7 +26,7 @@ export function JournalView() {
   const [search, setSearch] = useState("")
   const [noteFor, setNoteFor] = useState<{ id: string; note: string | null; tags: string[] } | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["journal", tag, from, to, hasNoteOnly],
     queryFn: () =>
       api.get<{ sessions: any[] }>("/study/sessions", {
@@ -202,6 +202,8 @@ export function JournalView() {
       <div className="space-y-2">
         {isLoading ? (
           <div className="text-center text-muted-foreground py-10">Loading…</div>
+        ) : isError ? (
+          <Card><CardContent role="alert" className="space-y-2 py-8 text-center"><p>Could not load your journal.</p><Button variant="outline" onClick={() => void refetch()}>Retry journal</Button></CardContent></Card>
         ) : sessions.length === 0 ? (
           <Card><CardContent className="py-16 text-center text-muted-foreground">
             <NotebookPen className="size-10 mx-auto mb-2 opacity-30" />
@@ -243,7 +245,7 @@ function JournalRow({ s, onNote }: { s: any; onNote: (existingNote: string | nul
               <div className="min-w-0">
                 <div className="font-semibold truncate">{s.room?.name ?? "Solo focus"}{s.mode === "pomodoro" && " · Pomodoro"}</div>
                 <div className="text-xs text-muted-foreground">
-                  {new Date(s.startedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })} · {s.community?.name ?? "Open"}
+                  {new Date(s.startedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}{s.community?.name ? ` · Community: ${s.community.name}` : ""}
                 </div>
               </div>
               <div className="text-right shrink-0">

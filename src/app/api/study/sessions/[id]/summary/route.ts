@@ -44,6 +44,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     .filter((item) => localDateForTimezone(item.startedAt, user.timezone).getTime() === today.getTime())
     .reduce((total, item) => total + item.durationMin, 0)
 
+  const sessionDate = localDateForTimezone(session.startedAt, user.timezone)
+  const targetMin = goal?.targetMin ?? user.profile?.studyHoursGoal ?? 360
   return ok({
     session: {
       id: session.id,
@@ -54,16 +56,28 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       mode: session.mode,
       room: session.room,
       community: session.community,
-      date: today,
+      date: sessionDate,
+      note: session.note,
+      tags: parseTags(session.tags),
     },
     today: {
       totalMinutes: todayTotal,
-      goalMin: goal?.targetMin ?? user.profile?.studyHoursGoal ?? 360,
-      achievedMin: goal?.achievedMin ?? todayTotal,
-      completed: goal?.completed ?? false,
+      goalMin: targetMin,
+      achievedMin: todayTotal,
+      completed: todayTotal >= targetMin,
+      contributedMin: sessionDate.getTime() === today.getTime() ? session.durationMin : 0,
     },
     streak: user.streak,
     // Participant peaks and completed Pomodoro rounds are not persisted
     // reliably, so they are intentionally not fabricated here.
   })
+}
+
+function parseTags(value: string): string[] {
+  try {
+    const tags: unknown = JSON.parse(value)
+    return Array.isArray(tags) ? tags.filter((tag): tag is string => typeof tag === "string") : []
+  } catch {
+    return []
+  }
 }

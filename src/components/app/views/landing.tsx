@@ -1,33 +1,44 @@
 "use client"
 
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api-client"
 import { useRouter, Link } from "@/lib/router"
 import { useAuth } from "@/lib/auth-context"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Avatar, LiveDot, Logo, EXAM_META, formatMinutes } from "@/components/app/brand"
+import { Avatar, LiveDot, Logo } from "@/components/app/brand"
 import { ArrowRight, Users, Video, Flame, Trophy, BookOpen, Clock, Sparkles, ChevronRight, Timer, ShieldCheck, Zap } from "lucide-react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
-import { useCountUp } from "@/components/app/use-count-up"
-import { ExamSpotlights } from "@/components/app/exam-spotlights"
+import { Input } from "@/components/ui/input"
 import { ExamMarquee } from "@/components/app/exam-marquee"
 
 export function LandingView() {
   const { navigate } = useRouter()
   const { me } = useAuth()
+  const [examQuery, setExamQuery] = useState("")
 
-  const { data: commData } = useQuery({
+  const communityQuery = useQuery({
     queryKey: ["communities", "landing"],
     queryFn: () => api.get<{ communities: any[] }>("/communities"),
   })
-  const { data: roomsData } = useQuery({
+  const roomQuery = useQuery({
     queryKey: ["rooms", "landing"],
-    queryFn: () => api.get<{ rooms: any[] }>("/rooms", { live: true, limit: 6 }),
+    queryFn: () => api.get<{ rooms: any[] }>("/rooms", { live: true, public: true, limit: 6 }),
   })
 
-  const communities = commData?.communities ?? []
-  const liveRooms = roomsData?.rooms ?? []
+  const generalQuery = useQuery({
+    queryKey: ["rooms", "landing", "general"],
+    queryFn: () => api.get<{ rooms: any[] }>("/rooms", { q: "General Study", public: true, limit: 6 }),
+    enabled: roomQuery.isSuccess && roomQuery.data.rooms.length === 0,
+  })
+  const communities = communityQuery.data?.communities ?? []
+  const matchingCommunities = communities.filter((community) =>
+    `${community.name} ${community.examGoal}`.toLowerCase().includes(examQuery.trim().toLowerCase()),
+  )
+  const liveRooms = roomQuery.data?.rooms ?? []
+  const general = generalQuery.data?.rooms.find((room) => room.isDefaultRoom && room.name === "General Study Focus Room")
+  const suggestedExam = communities.find((community) => community.slug === "gate")
 
   return (
     <div>
@@ -50,14 +61,14 @@ export function LandingView() {
                 Join live video study rooms and exam communities — GATE, JEE, NEET, UPSC, CAT, SSC, Banking, MPSC, Placements & DSA. Show up, stay accountable, and grow your streak.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
-                <Button size="lg" className="h-12 px-6 text-base" onClick={() => navigate(me ? "/communities" : "/signup")}>
+                <Button size="lg" className="h-12 px-6 text-base" onClick={() => navigate(me ? "/communities" : "/signup?next=%2Fcommunities")}>
                   Start Studying <ArrowRight className="size-4" />
                 </Button>
                 <Button size="lg" variant="outline" className="h-12 px-6 text-base" onClick={() => navigate("/rooms")}>
                   Browse live rooms
                 </Button>
               </div>
-              <div className="mt-8 flex items-center gap-6 text-sm text-muted-foreground">
+              <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-4 text-brand-emerald" /> Mic defaults off</span>
                 <span className="inline-flex items-center gap-1.5"><Timer className="size-4 text-brand-emerald" /> Pomodoro built-in</span>
                 <span className="inline-flex items-center gap-1.5"><Flame className="size-4 text-accent-foreground text-orange-500" /> Streaks</span>
@@ -71,10 +82,9 @@ export function LandingView() {
                 <CardContent className="p-4">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <LiveDot />
-                      <span className="text-sm font-semibold">Focus Room · 25 min Pomodoro</span>
+                      <span className="text-sm font-semibold">Example focus room</span>
                     </div>
-                    <span className="text-xs text-muted-foreground inline-flex items-center gap-1"><Users className="size-3" /> 6 studying</span>
+                    <span className="text-xs text-muted-foreground inline-flex items-center gap-1"><Users className="size-3" /> 6 sample participants</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     {[
@@ -90,8 +100,8 @@ export function LandingView() {
                     ))}
                   </div>
                   <div className="mt-3 flex items-center justify-between rounded-lg bg-accent/40 px-3 py-2">
-                    <span className="text-xs inline-flex items-center gap-1.5"><Timer className="size-3.5 text-brand-emerald" /> Focus ends in <span className="font-mono font-semibold">14:32</span></span>
-                    <span className="text-xs inline-flex items-center gap-1"><Sparkles className="size-3.5 text-accent-foreground" /> +150 XP</span>
+                    <span className="text-xs inline-flex items-center gap-1.5"><Timer className="size-3.5 text-brand-emerald" /> Sample timer <span className="font-mono font-semibold">14:32</span></span>
+                    <span className="text-xs text-muted-foreground">25 min Pomodoro</span>
                   </div>
                 </CardContent>
               </Card>
@@ -104,11 +114,18 @@ export function LandingView() {
       <section className="border-y bg-card/40">
         <div className="mx-auto max-w-7xl px-4 py-10">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold flex items-center gap-2"><LiveDot /> Live right now</h2>
+            <h2 className="text-lg font-semibold flex items-center gap-2">{liveRooms.length > 0 && <LiveDot />} Live right now</h2>
             <Link to="/rooms" className="text-sm text-brand-emerald hover:underline inline-flex items-center gap-1">All rooms <ChevronRight className="size-3.5" /></Link>
           </div>
-          {liveRooms.length === 0 ? (
-            <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">No live rooms at the moment. <Link className="text-brand-emerald" to="/rooms">Browse all rooms →</Link></CardContent></Card>
+          {roomQuery.isPending ? <p role="status" className="text-sm text-muted-foreground">Checking active rooms…</p> : roomQuery.isError || liveRooms.length === 0 ? (
+            <Card><CardContent className="space-y-4 py-8 text-center text-sm text-muted-foreground">
+              <p>{roomQuery.isError ? "Room activity is temporarily unavailable." : "No rooms are active right now."}</p>
+              <div className="flex flex-wrap justify-center gap-3">
+                {general && <Button asChild variant="outline"><Link to={`/rooms/${general.id}`}>{me ? "Enter General Study" : "Sign in for General Study"}</Link></Button>}
+                {suggestedExam && <Button asChild variant="outline"><Link to="/communities/gate">Explore GATE</Link></Button>}
+                <Button asChild><Link to="/study">Open Solo Study</Link></Button>
+              </div>
+            </CardContent></Card>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {liveRooms.slice(0, 6).map((r: any) => (
@@ -144,17 +161,14 @@ export function LandingView() {
       {/* Exam marquee */}
       <ExamMarquee />
 
-      {/* Exam spotlights — replaces the simpler communities grid */}
-      <ExamSpotlights />
-
       {/* All communities (compact grid below spotlights) */}
       <section className="mx-auto max-w-7xl px-4 py-14">
         <div className="text-center max-w-2xl mx-auto mb-8">
-          <h2 className="text-2xl md:text-3xl font-bold">All communities</h2>
-          <p className="mt-2 text-muted-foreground">Every exam, every aspirant — pick your path.</p>
+          <h2 className="text-2xl md:text-3xl font-bold">Find your exam community</h2>
+          <Input className="mx-auto mt-4 max-w-sm" aria-label="Search exams" placeholder="Search exams or communities" value={examQuery} onChange={(event) => setExamQuery(event.target.value)} />
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-          {communities.map((c: any) => (
+          {matchingCommunities.map((c: any) => (
             <Link key={c.id} to={`/communities/${c.slug}`}>
               <Card className="hover:shadow-md transition-all hover:-translate-y-0.5 h-full">
                 <CardContent className="p-4 flex items-center gap-3">
@@ -170,6 +184,9 @@ export function LandingView() {
             </Link>
           ))}
         </div>
+        {communityQuery.isPending && <p role="status" className="text-center text-sm text-muted-foreground">Loading communities…</p>}
+        {communityQuery.isError && <Button className="mx-auto flex" variant="outline" onClick={() => void communityQuery.refetch()}>Retry loading communities</Button>}
+        {communityQuery.isSuccess && matchingCommunities.length === 0 && <p className="text-center text-sm text-muted-foreground">No communities match your search.</p>}
       </section>
 
       {/* How it works */}
@@ -203,64 +220,9 @@ export function LandingView() {
       {/* Study statistics */}
       <section className="mx-auto max-w-7xl px-4 py-14">
         <div className="grid sm:grid-cols-3 gap-4">
-          <AnimatedStat icon={<Flame className="size-5 text-orange-500" />} label="Max streak badge" end={100} suffix=" days" sub="Badge: Century of Focus" tint="bg-orange-50 dark:bg-orange-950/30" />
-          <AnimatedStat icon={<Clock className="size-5 text-brand-emerald" />} label="Pomodoro focus" end={25} suffix=" / 5 min" sub="Focus / break cycles" tint="bg-emerald-50 dark:bg-emerald-950/30" />
-          <AnimatedStat icon={<BookOpen className="size-5 text-accent-foreground" />} label="Exam tracks" end={communities.length || 11} suffix="" sub="GATE, JEE, NEET, UPSC & more" tint="bg-amber-50 dark:bg-amber-950/30" />
-        </div>
-      </section>
-
-      {/* Exam categories */}
-      <section className="bg-card/40 border-y">
-        <div className="mx-auto max-w-7xl px-4 py-14">
-          <h2 className="text-2xl md:text-3xl font-bold text-center mb-8">Exam categories</h2>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-            {Object.entries(EXAM_META).map(([exam, meta]) => (
-              <Link key={exam} to={`/communities/${exam.toLowerCase().replace(/\s+/g, "-")}`}>
-                <Card className="hover:shadow-md transition-shadow h-full">
-                  <CardContent className="p-4">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-semibold">{exam}</span>
-                      <span className="size-2.5 rounded-full" style={{ background: meta.color }} />
-                    </div>
-                    <p className="text-xs text-muted-foreground">{meta.tagline}</p>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Testimonials */}
-      <section className="bg-card/40 border-y">
-        <div className="mx-auto max-w-7xl px-4 py-14">
-          <div className="text-center max-w-2xl mx-auto mb-10">
-            <h2 className="text-2xl md:text-3xl font-bold">Loved by aspirants</h2>
-            <p className="mt-2 text-muted-foreground">Real study habits, real momentum. <span className="text-xs">(Illustrative testimonials — clearly labelled, not real user quotes.)</span></p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-4">
-            {[
-              { name: "Aarav S.", goal: "GATE 2026", text: "The 5am focus rooms changed my routine. Studying alongside others preparing for the same paper keeps me honest.", color: "#10b981" },
-              { name: "Diya P.", goal: "NEET 2026", text: "I used to quit after 2 hours. Now my streak is 41 days and I actually look forward to the morning Pomodoro.", color: "#ef4444" },
-              { name: "Vihaan R.", goal: "UPSC CSE", text: "Found my optional study group here. The accountability is real — you don't want to be the one breaking the chain.", color: "#8b5cf6" },
-            ].map((t, i) => (
-              <Card key={i} className="hover:shadow-md transition-shadow">
-                <CardContent className="p-5">
-                  <div className="flex items-center gap-3 mb-3">
-                    <span className="size-10 rounded-full flex items-center justify-center text-white font-semibold text-sm" style={{ background: t.color }}>
-                      {t.name.split(" ").map((p) => p[0]).join("")}
-                    </span>
-                    <div>
-                      <div className="font-semibold text-sm">{t.name}</div>
-                      <div className="text-xs text-muted-foreground">{t.goal}</div>
-                    </div>
-                  </div>
-                  <div className="text-brand-saffron text-lg mb-2">★★★★★</div>
-                  <p className="text-sm text-muted-foreground leading-relaxed">"{t.text}"</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          <StudyFact icon={<Flame className="size-5 text-orange-500" />} label="Streak milestone" value="100 days" sub="Unstoppable badge" tint="bg-orange-50 dark:bg-orange-950/30" />
+          <StudyFact icon={<Clock className="size-5 text-brand-emerald" />} label="Default Pomodoro" value="25 / 5 min" sub="Focus / break cycles" tint="bg-emerald-50 dark:bg-emerald-950/30" />
+          <StudyFact icon={<BookOpen className="size-5 text-accent-foreground" />} label="Exam tracks available" value={communities.length ? String(communities.length) : "—"} sub="GATE, JEE, NEET, UPSC & more" tint="bg-amber-50 dark:bg-amber-950/30" />
         </div>
       </section>
 
@@ -269,12 +231,12 @@ export function LandingView() {
         <h2 className="text-2xl md:text-3xl font-bold text-center mb-8">Frequently asked questions</h2>
         <Accordion type="single" collapsible className="w-full">
           {[
-            ["Is the microphone on by default?", "No. Your microphone is muted when you join every room. You choose when to unmute. Camera is also off by default — you can study with just your presence shown."],
+            ["Is the microphone on by default?", "Sankalp live study rooms are silent. Your camera starts off and you can enable it after joining."],
             ["Do I need to show my face?", "No. Many aspirants study with the camera off. You still appear in the room so others know they're not studying alone."],
             ["How is study time tracked?", "When you start studying, the server records the start time. When you stop, the server computes the duration and awards XP. We never trust client-reported durations, so leaderboards stay fair."],
             ["What are streaks?", "A streak counts consecutive days you studied. Study at least one session each day to keep it alive. Time zones are respected, so your streak resets at your local midnight."],
-            ["Is Sankalp free?", "Yes. Live study rooms and communities are free. Sankalp Plus adds deep analytics, unlimited hosted rooms and custom goals."],
-            ["Will there be an Android app?", "Yes — a native Android app is planned and will use the exact same backend, database, communities, rooms and study data. Nothing is duplicated."],
+            ["Is Sankalp free?", "Solo Study is free. You can join up to two exam communities and share 30 free minutes across all live rooms in each 24-hour window. Room time starts when admission is confirmed and continues while you are in the room, including during a personal timer pause. Your exact reset time appears in Plans."],
+            ["Will there be an Android app?", "Sankalp has an Android app that shares your account, rooms and study history with the website. Contact support for current Android availability."],
           ].map(([q, a], i) => (
             <AccordionItem key={i} value={`i-${i}`}>
               <AccordionTrigger className="text-left">{q}</AccordionTrigger>
@@ -292,8 +254,8 @@ export function LandingView() {
             <div className="relative">
               <Logo className="justify-center mb-4" />
               <h2 className="text-3xl md:text-4xl font-bold">Your resolve starts today.</h2>
-              <p className="mt-3 text-white/80 max-w-xl mx-auto">Join thousands of aspirants studying together. Pick a room, press start, and let the streak begin.</p>
-              <Button size="lg" variant="secondary" className="mt-6 h-12 px-8 text-base" onClick={() => navigate(me ? "/dashboard" : "/signup")}>
+              <p className="mt-3 text-white/80 max-w-xl mx-auto">Open Solo Study or choose a room for your next focus session.</p>
+              <Button size="lg" variant="secondary" className="mt-6 h-12 px-8 text-base" onClick={() => navigate("/study")}>
                 Start Studying <ArrowRight className="size-4" />
               </Button>
             </div>
@@ -304,15 +266,14 @@ export function LandingView() {
   )
 }
 
-function AnimatedStat({ icon, label, end, suffix, sub, tint }: { icon: React.ReactNode; label: string; end: number; suffix: string; sub: string; tint: string }) {
-  const { ref, value } = useCountUp(end)
+function StudyFact({ icon, label, value, sub, tint }: { icon: React.ReactNode; label: string; value: string; sub: string; tint: string }) {
   return (
     <Card><CardContent className="p-5 flex items-center gap-4">
       <span className={`size-11 rounded-xl flex items-center justify-center ${tint}`}>{icon}</span>
       <div>
         <div className="text-xs text-muted-foreground">{label}</div>
         <div className="text-xl font-bold tabular-nums">
-          <span ref={ref}>{value}</span>{suffix}
+          {value}
         </div>
         <div className="text-xs text-muted-foreground">{sub}</div>
       </div>

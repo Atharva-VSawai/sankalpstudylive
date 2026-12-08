@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Me, useAuth } from "@/lib/auth-context"
+import { authDestination } from "@/lib/auth-destination"
 import { useRouter } from "@/lib/router"
 import { api } from "@/lib/api-client"
 import { Button } from "@/components/ui/button"
@@ -18,7 +19,7 @@ const EXAMS = Object.keys(EXAM_META)
 
 export function OnboardingView() {
   const { me, refresh } = useAuth()
-  const { navigate } = useRouter()
+  const { navigate, route } = useRouter()
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
 
@@ -53,7 +54,7 @@ export function OnboardingView() {
       // before the welcome/dashboard transition completed.
       await refresh(updatedMe)
       toast.success("You're all set! Welcome to Sankalp.")
-      navigate("/dashboard", { replace: true })
+      navigate(authDestination(route.query.get("next")).path, { replace: true })
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Onboarding failed")
     } finally {

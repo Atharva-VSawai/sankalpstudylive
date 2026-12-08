@@ -1,3 +1,4 @@
+import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, notFound, unauthorized, forbidden, badRequest, getAuth } from "@/lib/api"
@@ -32,14 +33,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params
   const room = await db.room.findUnique({
     where: { id },
-    include: { owner: { include: { profile: true } }, community: true },
+    include: { community: { select: { slug: true } } },
   })
   if (!room) return notFound("Room not found")
   if (!room.isLive) return badRequest("This room has ended.", "ROOM_ENDED")
 
   const profile = await db.profile.findUnique({
     where: { userId: ctx.userId },
-    include: { user: { include: { subscription: true } } },
+    select: { username: true, displayName: true, avatarUrl: true, onboardingComplete: true },
   })
   if (!profile) return badRequest("Profile missing")
   const generalStudyRoom = isGeneralStudyRoom(room)
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // while another live-room session is still active. Presence admission has
   // the same database-backed guard, but this gate prevents token-before-
   // admission from becoming a second-tab bypass.
-  if (!entitlement.isPaid && entitlement.hasActiveSession) {
+  if (entitlement.hasActiveSession) {
     return forbidden(
       "This account is already connected to a live room.",
       "LIVE_ROOM_ALREADY_ACTIVE",
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // Room: stable LiveKit room name from DB
   const at = new AccessToken(livekitApiKey, livekitApiSecret, {
     identity: ctx.userId,
-    name: profile.displayName,
+    name: publicDisplayName(profile.displayName),
     metadata: JSON.stringify({
       username: profile.username,
       avatarUrl: profile.avatarUrl ?? null,

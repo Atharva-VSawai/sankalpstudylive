@@ -22,6 +22,7 @@ export function useConfetti() {
   const [pieces, setPieces] = useState<ConfettiPiece[]>([])
 
   const burst = useCallback((count = 80) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const next: ConfettiPiece[] = Array.from({ length: count }, (_, i) => ({
       id: Date.now() + i,
       left: 40 + Math.random() * 20, // start around center-top

@@ -1,35 +1,37 @@
 "use client"
 
-// A CSS-only infinite marquee of exam names. No JS animation loop — uses
-// a duplicated list + CSS keyframe translateX for a seamless loop.
+import { useState } from "react"
 
 const EXAMS = ["GATE", "JEE", "NEET", "UPSC", "CAT", "SSC", "Banking", "MPSC", "Placements", "DSA", "General Study"]
 
 export function ExamMarquee() {
+  const [paused, setPaused] = useState(false)
   return (
-    <div className="relative overflow-hidden py-3 border-y bg-card/30">
-      {/* fade edges */}
-      <div className="absolute left-0 top-0 bottom-0 w-16 z-10 bg-gradient-to-r from-background to-transparent pointer-events-none" />
-      <div className="absolute right-0 top-0 bottom-0 w-16 z-10 bg-gradient-to-l from-background to-transparent pointer-events-none" />
-      <div className="flex gap-8 animate-marquee whitespace-nowrap">
-        {[...EXAMS, ...EXAMS].map((exam, i) => (
-          <span key={i} className="text-lg font-bold text-muted-foreground/40 tracking-tight">
-            {exam}
-          </span>
-        ))}
+    <section aria-label="Study tracks" className="border-y bg-card/30">
+      <div className="group relative overflow-hidden py-3">
+        <div data-exam-marquee className="flex w-max motion-reduce:w-auto" style={{ animationPlayState: paused ? "paused" : undefined }}>
+          {[false, true].map((duplicate) => (
+            <ul key={String(duplicate)} aria-hidden={duplicate || undefined} className={`flex shrink-0 gap-8 pr-8 ${duplicate ? "motion-reduce:hidden" : "motion-reduce:shrink motion-reduce:flex-wrap motion-reduce:justify-center motion-reduce:gap-3 motion-reduce:px-4"}`}>
+              {EXAMS.map((exam) => (
+                <li key={exam} className="whitespace-nowrap text-sm font-semibold text-muted-foreground">{exam}</li>
+              ))}
+            </ul>
+          ))}
+        </div>
       </div>
+      <button type="button" aria-pressed={paused} onClick={() => setPaused((value) => !value)} className="mx-auto mb-2 block rounded px-2 py-1 text-xs text-muted-foreground underline motion-reduce:hidden">
+        {paused ? "Play exam names" : "Pause exam names"}
+      </button>
       <style jsx>{`
         @keyframes marquee {
-          0% { transform: translateX(0); }
-          100% { transform: translateX(-50%); }
+          to { transform: translateX(-50%); }
         }
-        .animate-marquee {
-          animation: marquee 30s linear infinite;
-        }
-        .animate-marquee:hover {
-          animation-play-state: paused;
+        [data-exam-marquee] { animation: marquee 30s linear infinite; }
+        .group:hover [data-exam-marquee] { animation-play-state: paused; }
+        @media (prefers-reduced-motion: reduce) {
+          [data-exam-marquee] { animation: none; }
         }
       `}</style>
-    </div>
+    </section>
   )
 }

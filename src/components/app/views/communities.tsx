@@ -16,7 +16,7 @@ const MAX_MEMBERSHIPS = 2
 export function CommunitiesView() {
   const [q, setQ] = useState("")
   const qc = useQueryClient()
-  const { data } = useQuery({
+  const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["communities", q],
     queryFn: () => api.get<{ communities: any[] }>("/communities", { q: q || undefined }),
   })
@@ -41,7 +41,7 @@ export function CommunitiesView() {
         <div className="flex flex-col items-end gap-2">
           <div className="relative w-full sm:w-72">
             <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search communities…" className="pl-9" />
+            <Input aria-label="Search communities" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search communities…" className="pl-9" />
           </div>
           <span className={`text-xs font-medium ${atLimit ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
             {membershipCount}/{MAX_MEMBERSHIPS} communities joined · You can join up to {MAX_MEMBERSHIPS} communities.
@@ -59,7 +59,9 @@ export function CommunitiesView() {
           />
         ))}
       </div>
-      {communities.length === 0 && (
+      {isPending && <p role="status" className="py-12 text-center text-muted-foreground">Searching communities…</p>}
+      {isError && <div role="alert" className="space-y-2 py-12 text-center"><p>Could not load communities.</p><Button variant="outline" onClick={() => void refetch()}>Retry</Button></div>}
+      {!isPending && !isError && communities.length === 0 && (
         <div className="text-center py-20 text-muted-foreground">No communities found for "{q}".</div>
       )}
     </div>

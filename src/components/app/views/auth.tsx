@@ -7,16 +7,19 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Logo, EXAM_META } from "@/components/app/brand"
+import { Logo } from "@/components/app/brand"
 import { Eye, EyeOff, Loader2, Mail, Lock } from "lucide-react"
 import { toast } from "sonner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { createBrowserClient } from "@/lib/supabase"
+import { authDestination } from "@/lib/auth-destination"
+import { isSupabaseConfigured } from "@/lib/supabase"
 
 export function AuthView({ mode }: { mode: "login" | "signup" }) {
   const { login, signup, loginWithGoogle } = useAuth()
   const { navigate, route } = useRouter()
-  const next = route.query.get("next") || "/dashboard"
+  const destination = authDestination(route.query.get("next"))
+  const next = destination.path
+  const switchMode = (tab: string) => navigate(`/${tab}?next=${encodeURIComponent(next)}`)
 
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -41,7 +44,6 @@ export function AuthView({ mode }: { mode: "login" | "signup" }) {
   const google = async () => {
     setBusy(true)
     try {
-      localStorage.setItem("sankalp_oauth_next", next)
       await loginWithGoogle(next)
       // OAuth redirect — page will reload on callback
     } catch (err: any) {
@@ -57,11 +59,11 @@ export function AuthView({ mode }: { mode: "login" | "signup" }) {
           <Logo className="justify-center mb-3 scale-125" />
           <h1 className="text-2xl font-bold">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {mode === "login" ? "Log in to continue your streak." : "Start studying with people on the same journey."}
+            {mode === "login" ? "Log in" : "Create an account"} to continue to {destination.label}.
           </p>
         </div>
 
-        <Tabs value={mode} onValueChange={(v) => navigate(v === "login" ? "/login" : "/signup")}>
+        <Tabs value={mode} onValueChange={switchMode}>
           <TabsList className="grid grid-cols-2 w-full mb-4">
             <TabsTrigger value="login">Log in</TabsTrigger>
             <TabsTrigger value="signup">Sign up</TabsTrigger>
@@ -82,26 +84,33 @@ export function AuthView({ mode }: { mode: "login" | "signup" }) {
                 <Label htmlFor="email">Email</Label>
                 <div className="relative">
                   <Mail className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input id="email" type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="pl-9" />
+                  <Input id="email" type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="pl-9" />
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="password">Password</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="password">Password</Label>
+                  {mode === "login" && isSupabaseConfigured && (
+                    <a href="/reset-password" className="text-sm font-medium text-brand-emerald hover:underline">
+                      Forgot password?
+                    </a>
+                  )}
+                </div>
                 <div className="relative">
                   <Lock className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input id="password" type={show ? "text" : "password"} required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="pl-9 pr-9" />
-                  <button type="button" onClick={() => setShow(!show)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                  <Input id="password" type={show ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "signup" ? 8 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "signup" ? "At least 8 characters" : "Your password"} className="pl-9 pr-9" />
+                  <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                     {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                 </div>
               </div>
               <Button type="submit" className="w-full h-11" disabled={busy}>
-                {busy ? <Loader2 className="size-4 animate-spin" /> : mode === "login" ? "Log in" : "Create account"}
+                {busy ? <><Loader2 className="size-4 animate-spin" /> Please wait…</> : mode === "login" ? "Log in" : "Create account"}
               </Button>
             </form>
             <p className="text-xs text-muted-foreground text-center mt-4">
               {mode === "login" ? "New to Sankalp? " : "Already have an account? "}
-              <button onClick={() => navigate(mode === "login" ? "/signup" : "/login")} className="text-brand-emerald font-medium hover:underline">
+              <button onClick={() => switchMode(mode === "login" ? "signup" : "login")} className="text-brand-emerald font-medium hover:underline">
                 {mode === "login" ? "Create an account" : "Log in"}
               </button>
             </p>

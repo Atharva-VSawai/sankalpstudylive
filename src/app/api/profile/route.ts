@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server"
+import { localDateForTimezone } from "@/lib/study"
 import { db } from "@/lib/db"
 import { ok, unauthorized, badRequest, getAuth } from "@/lib/api"
 
@@ -7,7 +8,7 @@ import { ok, unauthorized, badRequest, getAuth } from "@/lib/api"
 export async function GET(req: NextRequest) {
   const ctx = await getAuth(req)
   if (!ctx) return unauthorized()
-  const [user, memberships] = await Promise.all([
+  const [user, memberships, sessionCount] = await Promise.all([
     db.user.findUnique({
       where: { id: ctx.userId },
       include: { profile: true, streak: true, subscription: true, badges: { include: { badge: true } } },
@@ -17,6 +18,7 @@ export async function GET(req: NextRequest) {
       include: { community: { select: { id: true, slug: true, name: true, description: true, examGoal: true, color: true, memberCount: true } } },
       orderBy: { joinedAt: "asc" },
     }),
+    db.studySession.count({ where: { userId: ctx.userId, endedAt: { not: null } } }),
   ])
   return ok({
     id: user!.id,
@@ -46,6 +48,7 @@ export async function GET(req: NextRequest) {
     })),
     membershipCount: memberships.filter((m) => m.community.slug !== "general").length,
     maxMemberships: 2,
+    sessionCount,
   })
 }
 
@@ -66,15 +69,34 @@ export async function PATCH(req: NextRequest) {
   }
   if (body?.examGoal) data.examGoal = String(body.examGoal)
   if (body?.targetYear) data.targetYear = Number(body.targetYear)
-  if (body?.studyHoursGoal) data.studyHoursGoal = Math.min(1440, Math.max(15, Number(body.studyHoursGoal)))
+  if (body?.studyHoursGoal !== undefined) {
+    const goal = Number(body.studyHoursGoal)
+    if (!Number.isFinite(goal)) return badRequest("Enter a valid daily goal in minutes.")
+    data.studyHoursGoal = Math.min(1440, Math.max(15, Math.round(goal)))
+  }
   if (body?.sessionTimeoutMin !== undefined) {
     const t = Number(body.sessionTimeoutMin)
     if (Number.isFinite(t) && t >= 0 && t <= 1440) data.sessionTimeoutMin = t
   }
-  if (body?.timezone) data.timezone = String(body.timezone)
-  if (typeof body?.timezone === "string") {
-    await db.user.update({ where: { id: ctx.userId }, data: { timezone: body.timezone } })
+  const timezone = typeof body?.timezone === "string" ? body.timezone : undefined
+  if (timezone) {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: timezone })
+    } catch {
+      return badRequest("Choose a valid time zone.")
+    }
   }
-  const profile = await db.profile.update({ where: { userId: ctx.userId }, data })
+  const profile = await db.$transaction(async (tx) => {
+    const user = await tx.user.update({
+      where: { id: ctx.userId },
+      data: { ...(timezone ? { timezone } : {}), profile: { update: data } },
+      select: { timezone: true, profile: true },
+    })
+    if (data.studyHoursGoal !== undefined) {
+      const date = localDateForTimezone(new Date(), user.timezone)
+      await tx.dailyGoal.updateMany({ where: { userId: ctx.userId, date }, data: { targetMin: data.studyHoursGoal } })
+    }
+    return user.profile
+  })
   return ok({ profile })
 }

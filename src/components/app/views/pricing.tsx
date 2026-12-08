@@ -1,6 +1,7 @@
 "use client"
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { formatAccessDate, formatRoomTime, PLANS as PLAN_DEFINITIONS, isValidPlan } from "@/lib/pricing"
 import { api, ApiError } from "@/lib/api-client"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -26,11 +27,11 @@ function loadRazorpayScript(): Promise<void> {
 
 const PLANS = [
   {
-    id: "free", name: "Free", price: 0, period: "forever",
+    id: "free", name: PLAN_DEFINITIONS.free.name, price: PLAN_DEFINITIONS.free.price / 100, period: "forever",
     tagline: "Start studying for free.",
     features: [
-      "30 minutes live-room access per day",
-      "Join all communities",
+      "30 minutes shared across live rooms per 24-hour window",
+      "Join up to two exam communities",
       "Solo Pomodoro study (unlimited)",
       "Streaks & badges",
       "Friends & leaderboard",
@@ -40,7 +41,7 @@ const PLANS = [
     planCode: null,
   },
   {
-    id: "focus_pass", name: "Focus Pass", price: 14, period: "24 hours",
+    id: "focus_pass", name: PLAN_DEFINITIONS.focus_pass.name, price: PLAN_DEFINITIONS.focus_pass.price / 100, period: "24 hours",
     tagline: "Unlimited rooms for a day.",
     features: [
       "Unlimited live study-room access",
@@ -53,7 +54,7 @@ const PLANS = [
     planCode: "FOCUS_PASS",
   },
   {
-    id: "monthly", name: "Monthly", price: 179, period: "per month",
+    id: "monthly", name: PLAN_DEFINITIONS.monthly.name, price: PLAN_DEFINITIONS.monthly.price / 100, period: "per month",
     tagline: "Unlimited rooms, every month.",
     features: [
       "Unlimited live study-room access",
@@ -66,26 +67,26 @@ const PLANS = [
     planCode: "MONTHLY",
   },
   {
-    id: "halfyear", name: "6 Months", price: 699, period: "6 months",
+    id: "halfyear", name: PLAN_DEFINITIONS.halfyear.name, price: PLAN_DEFINITIONS.halfyear.price / 100, period: "6 months",
     tagline: "Best value for serious prep.",
     features: [
       "Unlimited live study-room access",
-      "6 months of unlimited access",
+      "182 days of unlimited access",
       "All Free features",
-      "Save 35% vs monthly",
+      "One-time payment with no automatic renewal",
     ],
     cta: "Get 6 Months",
     highlight: false,
     planCode: "SIX_MONTH",
   },
   {
-    id: "yearly", name: "Yearly", price: 999, period: "12 months",
+    id: "yearly", name: PLAN_DEFINITIONS.yearly.name, price: PLAN_DEFINITIONS.yearly.price / 100, period: "12 months",
     tagline: "For the long haul.",
     features: [
       "Unlimited live study-room access",
-      "12 months of unlimited access",
+      "365 days of unlimited access",
       "All Free features",
-      "Save 53% vs monthly",
+      "One-time payment with no automatic renewal",
     ],
     cta: "Get Yearly",
     highlight: false,
@@ -255,20 +256,20 @@ export function PricingView() {
         </span>
         <h1 className="text-3xl md:text-4xl font-bold">Plans for every aspirant</h1>
         <p className="mt-3 text-muted-foreground">
-          Start free with 30 minutes of live-room access per day. Upgrade for unlimited study rooms.
+          Start with 30 free minutes across all live rooms per 24-hour window. Paid plans provide unlimited room time while active.
         </p>
         {hasPaidAccess && subData?.planExpiresAt && (
-          <div className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2 text-sm">
+          <div className="mt-4 inline-flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2 text-sm">
             <Crown className="size-4 text-brand-emerald" />
             <span className="font-medium">{subData?.planName}</span>
-            <span className="text-muted-foreground">active until {new Date(subData.planExpiresAt).toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" })}</span>
+            <span className="text-muted-foreground">active until {formatAccessDate(subData.planExpiresAt)}</span>
           </div>
         )}
-        {!hasPaidAccess && me && subData?.remainingFreeMin != null && (
-          <div className="mt-4 inline-flex items-center gap-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 px-4 py-2 text-sm">
+        {!hasPaidAccess && me && subData?.remainingFreeSeconds != null && (
+          <div className="mt-4 inline-flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 px-4 py-2 text-sm">
             <Clock className="size-4 text-amber-500" />
-            <span className="font-medium">{subData.remainingFreeMin} min remaining</span>
-            <span className="text-muted-foreground">of 30 free room minutes today</span>
+            <span className="font-medium">{formatRoomTime(subData.remainingFreeSeconds)} remaining</span>
+            <span className="text-muted-foreground">· Resets {formatAccessDate(subData.windowResetsAt)}</span>
           </div>
         )}
       </div>
@@ -311,7 +312,7 @@ export function PricingView() {
                       <Check className="size-4" /> Current Plan
                     </Button>
                   ) : isCurrent && plan.id === "free" ? (
-                    <Button className="w-full" variant="outline" disabled={!me} onClick={() => navigate("/dashboard")}>
+                    <Button className="w-full" variant="outline" onClick={() => navigate(me ? "/dashboard" : "/signup?next=%2Fpricing")}>
                       {me ? "Go to dashboard" : "Sign up free"}
                     </Button>
                   ) : hasPaidAccess && plan.planCode ? (
@@ -321,7 +322,7 @@ export function PricingView() {
                         <Lock className="size-4" /> Active Plan
                       </Button>
                       <p className="text-[10px] text-muted-foreground text-center">
-                        Your {subData?.planName ?? "plan"} is active until {subData?.planExpiresAt ? new Date(subData.planExpiresAt).toLocaleDateString("en-IN", { month: "short", day: "numeric" }) : "—"}.
+                        Your {subData?.planName ?? "plan"} is active until {subData?.planExpiresAt ? formatAccessDate(subData.planExpiresAt) : "—"}.
                         You can purchase after that.
                       </p>
                     </div>
@@ -329,8 +330,8 @@ export function PricingView() {
                     <Button
                       className="w-full"
                       variant={plan.highlight ? "default" : "outline"}
-                      disabled={!me || purchasing !== null}
-                      onClick={() => handlePurchase(plan.planCode)}
+                      disabled={purchasing !== null || Boolean(me && !subData)}
+                      onClick={() => me ? void handlePurchase(plan.planCode) : navigate("/login?next=%2Fpricing")}
                     >
                       {purchasing !== null && purchasing === plan.planCode ? (
                         <><Loader2 className="size-4 animate-spin" /> Processing…</>
@@ -359,10 +360,10 @@ export function PricingView() {
               <Card key={p.id}>
                 <CardContent className="p-3 flex items-center justify-between">
                   <div>
-                    <div className="text-sm font-medium capitalize">{p.plan.replace("_", " ")}</div>
+                    <div className="text-sm font-medium capitalize">{isValidPlan(p.plan) ? PLAN_DEFINITIONS[p.plan].name : p.plan}</div>
                     <div className="text-xs text-muted-foreground">
                       {new Date(p.createdAt).toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" })}
-                      {p.entitlementEnd && ` · Access until ${new Date(p.entitlementEnd).toLocaleDateString("en-IN")}`}
+                      {p.entitlementEnd && ` · Access until ${formatAccessDate(p.entitlementEnd)}`}
                     </div>
                   </div>
                   <div className="text-right">
@@ -380,7 +381,9 @@ export function PricingView() {
 
       <div className="mt-8 text-center text-xs text-muted-foreground">
         <p>Paid plans provide <strong>unlimited live study-room access</strong> during their active period.</p>
-        <p className="mt-1">Solo study, Pomodoro, communities, and browsing rooms are always free.</p>
+        <p className="mt-1">Solo Study and browsing communities are free. Every account can join up to two exam communities.</p>
+        <p className="mt-1">Monthly renews automatically through Razorpay. Focus Pass, 6 Months, and Yearly expire after their stated term.</p>
+        <p className="mt-1">See the <a href="#/terms" className="text-primary underline">Terms of Service</a> for cancellation and refunds.</p>
       </div>
     </div>
   )

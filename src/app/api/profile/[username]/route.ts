@@ -1,3 +1,4 @@
+import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, notFound, getAuth } from "@/lib/api"
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ user
     profile: {
       userId: profile.userId,
       username: profile.username,
-      displayName: profile.displayName,
+      displayName: publicDisplayName(profile.displayName),
       avatarUrl: profile.avatarUrl,
       bio: profile.bio,
       examGoal: profile.examGoal,

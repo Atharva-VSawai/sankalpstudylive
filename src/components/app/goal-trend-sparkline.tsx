@@ -47,7 +47,7 @@ export function GoalTrendSparkline() {
       </CardHeader>
       <CardContent>
         <div className="flex items-end gap-4">
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-12" preserveAspectRatio="none">
               {/* goal line (dashed) */}
               <line x1="0" y1={goalY} x2={w} y2={goalY} stroke="var(--brand-saffron)" strokeWidth="1" strokeDasharray="3 2" opacity="0.6" />
@@ -73,7 +73,7 @@ export function GoalTrendSparkline() {
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-3 mt-2 text-[10px] text-muted-foreground">
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-[10px] text-muted-foreground">
           <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-brand-emerald" /> Studied</span>
           <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-brand-saffron" /> Goal hit</span>
           <span className="inline-flex items-center gap-1"><span className="w-3 h-px bg-brand-saffron opacity-60" style={{ backgroundImage: "repeating-linear-gradient(to right, currentColor 0, currentColor 2px, transparent 2px, transparent 4px)" }} /> Target</span>

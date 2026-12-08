@@ -37,7 +37,9 @@ export function SessionNoteDialog({
   const save = useMutation({
     mutationFn: () => api.patch(`/study/sessions/${sessionId}/note`, { note, tags }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["study", "sessions"] })
+      void qc.invalidateQueries({ queryKey: ["study", "sessions"] })
+      void qc.invalidateQueries({ queryKey: ["journal"] })
+      void qc.invalidateQueries({ queryKey: ["study", "session-summary", sessionId] })
       toast.success("Note saved")
       onOpenChange(false)
     },
@@ -63,8 +65,9 @@ export function SessionNoteDialog({
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label>Notes</Label>
+            <Label htmlFor="reflection-notes">Notes</Label>
             <Textarea
+              id="reflection-notes"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g. Revised Network Theorems — Thevenin & Norton. Did 15 PYQs."

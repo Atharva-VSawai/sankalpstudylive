@@ -1,5 +1,9 @@
 # Worklog
 
+## 2026-12-06
+
+- Reviewed the web theme in the shared styles, navigation, and screen components, and inspected the public landing, pricing, and sign-in pages. Recommended warm off-white and deep forest green for light mode, green-tinted charcoal and mint for dark mode, and saffron for achievement and Plus highlights.
+
 ## 2026-09-25
 
 - Fixed paid-plan display and checkout entitlement handling. Pending Monthly
@@ -243,3 +247,26 @@
 - Added release signing through environment variables and an additive SQL patch for the scheduled session tables. The SQL patch targets databases on the prior schema and is applied separately from Git.
 - Removed the root `.env` from version control and retained the local copy. Credentials committed previously remain in Git history and require rotation.
 - Moved shared notification and study-session helpers out of Next.js route modules so production route validation accepts the handlers.
+
+## 2026-12-09 — StudyStream research
+
+- Audited StudyStream’s public pages, guest room access and standalone Pomodoro. Tested key guest interactions, measured visible CSS motion and compared documented member features with Sankalp’s existing components and Prisma schema.
+- Saved the research report and browser captures under `audit-output/studystream-2026-12-09/`. The mobile contract and architecture documents referenced in `AGENTS.md` are absent from this checkout. No product code changed. `bun run lint` passed.
+
+## 2026-12-09 — Website password recovery
+
+- Added a Forgot password link to sign-in and a public reset page using the existing Supabase Auth project. The Settings reset action uses the same flow. The email link completes PKCE in the browser that requested it, and replaying a used link returns the user to the request form.
+- Disabled local password sign-in for accounts linked to Supabase so their old local password cannot bypass a Supabase password reset. Local-only accounts still use the existing sandbox login.
+- Verified the browser flow with mocked Supabase responses, including password confirmation and rejection of a used link. The live site still needs a deployment and its `/reset-password` callback allowed in Supabase Auth redirect settings. Live email delivery was not tested.
+
+## 2026-12-09 — Website audit remediation
+
+- Worked through `audit-output/sankalp-live-2026-12-09/report.md` as an audit checklist. Kept the shared web API, Prisma schema, authorization and server-side session/XP rules; no mobile-only backend or new persistence was introduced.
+- Reworked room entry, admission errors, already-active states and retries; hid room controls until admission/presence were confirmed; made exit persistence retryable and immediate re-entry idempotent. Added direct membership recovery and a neutral public host-name fallback across room and profile surfaces.
+- Preserved requested sign-in destinations, made guest room/community discovery truthful, corrected leaderboard podium ranks, and added distinct scheduled-session loading, error and retry UI.
+- Fixed small-screen dashboard/card widths. Added reduced-motion handling and an interruptible exam marquee; labeled example content and made icon controls and dialogs keyboard accessible.
+- Aligned plan, allowance, expiry, community-limit and terms language. Reworked dashboard return actions and loading/error states; prevented duplicate solo sessions across tabs, added restored-session save/recovery, goal progress summaries, reflections and a private focus-task field. Fixed private timelapse thumbnail authorization and rendered ready, processing and failed items separately. Replaced the ambiguous zero-hour goal slider with validated daily-goal minutes.
+- Browser verification used Chrome against an isolated app copy and disposable local PostgreSQL seeded with the demo account. Verified auth destinations, room join/leave/rejoin, membership denial recovery, short and credited session saves, timer reset while admitted, solo cross-tab and refresh recovery, summary/reflection/Journal, private timelapse states, profile/settings persistence, schedule unavailable/retry, leaderboard/friends empty state, keyboard sign-in and reduced motion. Captured screenshots and request/console results under `audit-output/sankalp-fixes-2026-12-09/` (gitignored).
+- Final responsive browser matrix: all nine primary app routes at 320 px and 390 px, plus dashboard at 360 px and 430 px. No horizontal overflow, failed API responses, console errors or page errors. Dashboard goal/ranking/room/badge error states each recovered after retry.
+- `bun run lint`, `bunx tsc --noEmit`, and `bun test` passed; 12 tests passed. Re-read `AGENTS.md` and `prisma/schema.prisma`; `docs/mobile-contract.md` and `docs/architecture.md` are absent from this checkout. Production deployment, real email delivery, purchases and live scheduling remain outside the local browser verification.
+- Conditional ideas from the report that need verified user stories, usage evidence or a product decision (permissioned testimonials, retention instrumentation, public task sharing, scene motion, subgroups and persistent favorites) remain future evaluation items rather than being presented as completed audit fixes.

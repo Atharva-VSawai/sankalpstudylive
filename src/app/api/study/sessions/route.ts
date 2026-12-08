@@ -1,4 +1,5 @@
-import { NextRequest } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { ok, unauthorized, badRequest, getAuth, forbidden } from "@/lib/api"
 import { trackEvent } from "@/lib/study"
@@ -20,6 +21,7 @@ export async function POST(req: NextRequest) {
     where: { userId: ctx.userId, endedAt: null },
     orderBy: { startedAt: "desc" },
   })
+  if (active && body?.preventOverlap === true) return studyAlreadyActive()
   if (active) {
     // Auto-close any dangling session with a capped duration.
     await closeSession(active.id, user.timezone)
@@ -50,9 +52,14 @@ export async function POST(req: NextRequest) {
       roomId: room?.id ?? null,
       communityId,
       mode,
+      note: !room && typeof body?.intention === "string" ? body.intention.trim().slice(0, 280) || null : null,
       startedAt: new Date(),
     },
+  }).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return null
+    throw error
   })
+  if (!session) return studyAlreadyActive()
   await trackEvent(ctx.userId, "study_started", { sessionId: session.id, mode })
   return ok({ sessionId: session.id, startedAt: session.startedAt })
 }
@@ -62,6 +69,14 @@ export async function GET(req: NextRequest) {
   const ctx = await getAuth(req)
   if (!ctx) return unauthorized()
   const url = new URL(req.url)
+  if (url.searchParams.get("active") === "true") {
+    const session = await db.studySession.findFirst({
+      where: { userId: ctx.userId, endedAt: null },
+      select: { id: true, roomId: true, startedAt: true, room: { select: { name: true } } },
+      orderBy: { startedAt: "desc" },
+    })
+    return ok({ session })
+  }
   const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || 30)))
   const tag = url.searchParams.get("tag")
   const from = url.searchParams.get("from") // ISO date
@@ -106,6 +121,10 @@ export async function GET(req: NextRequest) {
       community: s.community,
     })),
   })
+}
+
+function studyAlreadyActive() {
+  return NextResponse.json({ error: { code: "STUDY_ALREADY_ACTIVE", message: "A study session is already active on your account." } }, { status: 409 })
 }
 
 function safeParse(s: string): string[] {

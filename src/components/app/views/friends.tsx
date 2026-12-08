@@ -110,7 +110,8 @@ export function FriendsView() {
           {friends.length === 0 ? (
             <Card><CardContent className="py-10 text-center text-muted-foreground">
               <UserPlus className="size-8 mx-auto mb-2 opacity-30" />
-              No friends yet. Search above to add study buddies.
+              <p>No study buddies yet. Search by name or username to send your first request.</p>
+              <Link className="mt-3 inline-block text-primary underline" to="/communities">Explore exam communities</Link>
             </CardContent></Card>
           ) : friends.map((f: any) => {
             const online = onlineMap.get(f.userId)

@@ -44,7 +44,9 @@ export function AppShell() {
 
   const path = route.path === "/" ? "/" : `/${route.segments.join("/")}`
 
-  const requiresAuth = AUTHED_PREFIXES.some((p) => path === p || path.startsWith(p + "/") || path.startsWith(p))
+  const query = route.query.toString()
+  const destination = query ? `${path}?${query}` : path
+  const requiresAuth = AUTHED_PREFIXES.some((p) => path === p || path.startsWith(p + "/"))
   const isAdminArea = path === "/admin" || path.startsWith("/admin/")
   // Only individual room views (e.g. /rooms/abc123) are full-screen (no chrome).
   // The /rooms listing page uses the normal authenticated layout with sidebar.
@@ -57,15 +59,15 @@ export function AppShell() {
   useEffect(() => {
     if (loading) return
     if (requiresAuth && !me) {
-      navigate(`/login?next=${encodeURIComponent(path)}`, { replace: true })
+      navigate(`/login?next=${encodeURIComponent(destination)}`, { replace: true })
     }
     if (me && !me.profile.onboardingComplete && path !== "/onboarding" && requiresAuth && path !== "/rooms" && !isIndividualRoom) {
-      navigate("/onboarding", { replace: true })
+      navigate(`/onboarding?next=${encodeURIComponent(destination)}`, { replace: true })
     }
     if (isAdminArea && me && me.role !== "admin" && me.role !== "moderator") {
       navigate("/dashboard", { replace: true })
     }
-  }, [path, loading, me, navigate, requiresAuth, isAdminArea])
+  }, [path, destination, loading, me, navigate, requiresAuth, isAdminArea, isIndividualRoom])
 
   // Marketing chrome for public pages, app chrome for authed pages
   const isMarketing =
@@ -128,7 +130,7 @@ function MarketingHeader() {
   return (
     <header className="sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4">
-        <Link to="/" className="flex items-center"><BrandLogo variant="full" /></Link>
+        <Link to="/" aria-label="Sankalp home" className="flex shrink-0 items-center"><BrandLogo variant="compact" className="hidden min-[360px]:inline-flex md:hidden" /><BrandLogo variant="icon" className="min-[360px]:hidden" /><BrandLogo variant="full" className="hidden md:inline-flex" /></Link>
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
           <Link to="/communities" className="text-muted-foreground hover:text-foreground">Communities</Link>
           <Link to="/rooms" className="text-muted-foreground hover:text-foreground">Live Rooms</Link>
@@ -180,7 +182,7 @@ function renderView(path: string, segments: string[], me: any): React.ReactNode 
   if (path === "/communities") return <CommunitiesView />
   if (segments[0] === "communities" && segments[1]) return <CommunityDetailView slug={segments[1]} />
   if (path === "/rooms") return <RoomsView />
-  if (segments[0] === "rooms" && segments[1]) return <RoomView id={segments[1]} />
+  if (segments[0] === "rooms" && segments[1]) return <RoomView key={segments[1]} id={segments[1]} />
   if (segments[0] === "profile" && segments[1]) return <PublicProfileView username={decodeURIComponent(segments[1])} />
 
   // Admin
