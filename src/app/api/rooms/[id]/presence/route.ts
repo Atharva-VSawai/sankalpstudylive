@@ -24,12 +24,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params
   const body = await req.json().catch(() => ({}))
   if (body?.action === "leave") {
-    const session = typeof body.sessionId === "string"
-      ? await db.studySession.findFirst({ where: { id: body.sessionId, userId: ctx.userId, roomId: id } })
-      : null
-    if (session) {
-      const finalized = await finalizeSession(session, requestedAt)
-      return ok({ left: true, remaining: listParticipants(id).length, ...finalized })
+    if (typeof body.sessionId === "string" && body.sessionId) {
+      const [session, allowance] = await Promise.all([
+        db.studySession.findFirst({ where: { id: body.sessionId, userId: ctx.userId, roomId: id } }),
+        db.freeRoomAllowance.findUnique({ where: { userId: ctx.userId } }),
+      ])
+      if (session) {
+        const finalized = await finalizeSession(session, requestedAt, allowance)
+        return ok({ left: true, remaining: listParticipants(id).length, ...finalized })
+      }
     }
     // A normal leave already has a room-scoped, user-owned session ID. Avoid
     // an extra room lookup on this latency-sensitive path. Keep the lookup for
@@ -50,10 +53,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return ok({ left: true, remaining: listParticipants(id).length })
   }
 
-  const room = await db.room.findUnique({ where: { id }, include: { community: { select: { slug: true } } } })
-  if (!room) return notFound("Room not found")
-
   if (body?.action === "heartbeat") {
+    const room = await db.room.findUnique({ where: { id }, select: { id: true } })
+    if (!room) return notFound("Room not found")
     heartbeat(id, ctx.userId)
     const allowance = await db.freeRoomAllowance.findUnique({ where: { userId: ctx.userId } })
     if (allowance?.activeRoomId === id) {
@@ -63,10 +65,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return ok({ ok: true })
   }
 
-  const [profile, member] = await Promise.all([
-    db.profile.findUnique({ where: { userId: ctx.userId } }),
-    db.roomMember.findUnique({ where: { roomId_userId: { roomId: id, userId: ctx.userId } } }),
+  const [room, profile, member, access, previous] = await Promise.all([
+    db.room.findUnique({ where: { id }, include: { community: { select: { slug: true } } } }),
+    db.profile.findUnique({ where: { userId: ctx.userId }, select: { username: true, displayName: true, avatarUrl: true, onboardingComplete: true } }),
+    db.roomMember.findUnique({ where: { roomId_userId: { roomId: id, userId: ctx.userId } }, select: { role: true } }),
+    canJoinLiveRoom(ctx.userId),
+    db.studySession.findFirst({ where: { userId: ctx.userId, endedAt: null }, orderBy: { startedAt: "desc" } }),
   ])
+  if (!room) return notFound("Room not found")
   if (!profile) return notFound("Profile missing")
   const role = member?.role ?? "participant"
 
@@ -81,16 +87,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // Presence is an independent join boundary after LiveKit token issuance.
   // Enforce the allowance here too so it cannot be bypassed or raced.
   const requiresMembership = room.communityId !== null && !generalStudyRoom
-  const [membership, access, previous] = await Promise.all([
-    requiresMembership
-      ? db.communityMember.findUnique({
+  const membership = requiresMembership
+      ? await db.communityMember.findUnique({
           where: { communityId_userId: { communityId: room.communityId!, userId: ctx.userId } },
           select: { id: true },
         })
-      : Promise.resolve({ id: "general-room" }),
-    canJoinLiveRoom(ctx.userId),
-    db.studySession.findFirst({ where: { userId: ctx.userId, endedAt: null }, orderBy: { startedAt: "desc" } }),
-  ])
+      : { id: "general-room" }
   if (!membership) return forbidden("Join this community before entering its focus room.", "NOT_MEMBER")
   if (!access.allowed) {
     return forbidden(
@@ -110,7 +112,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return forbidden("This account is already connected to a live room.", "LIVE_ROOM_ALREADY_ACTIVE")
     }
     const user = await db.user.findUnique({ where: { id: ctx.userId }, select: { timezone: true } })
-    await closeSession(previous.id, user?.timezone ?? "Asia/Kolkata")
+    await closeSession(previous.id, user?.timezone ?? "Asia/Kolkata", undefined, undefined, previous)
   }
   const session = await db.studySession.create({
     data: {
@@ -129,7 +131,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     // beginLiveRoomSession performs a second check after closing any previous
     // session, preventing the final seconds from being bypassed by a race.
-    entitlement = await beginLiveRoomSession(ctx.userId, session.id, id)
+    entitlement = await beginLiveRoomSession(ctx.userId, session.id, id, access.state)
   } catch (error) {
     if (error instanceof LiveRoomAlreadyActiveError) {
       await db.studySession.deleteMany({ where: { id: session.id, endedAt: null } })
@@ -157,10 +159,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     role: role as any,
     joinedAt: Date.now(),
   })
-  await db.roomMember.updateMany({ where: { roomId: id, userId: ctx.userId }, data: { leftAt: null, lastSeenAt: new Date() } })
-
   const count = listParticipants(id).length
-  await db.room.update({ where: { id }, data: { participantCount: count } })
+  await Promise.all([
+    db.roomMember.updateMany({ where: { roomId: id, userId: ctx.userId }, data: { leftAt: null, lastSeenAt: new Date() } }),
+    db.room.update({ where: { id }, data: { participantCount: count } }),
+  ])
   return ok({ participant: p, count, sessionId: session.id, startedAt: session.startedAt, entitlement: entitlementToResponse(entitlement) })
 }
 

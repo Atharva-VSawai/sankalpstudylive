@@ -32,7 +32,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params
   // These lookups are independent. Run them together so token issuance does
   // not pay separate network round trips for room metadata and the profile.
-  const [room, profile] = await Promise.all([
+  const [room, profile, access] = await Promise.all([
     db.room.findUnique({
       where: { id },
       include: { community: { select: { slug: true } } },
@@ -41,6 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       where: { userId: ctx.userId },
       select: { username: true, displayName: true, avatarUrl: true, onboardingComplete: true },
     }),
+    canJoinLiveRoom(ctx.userId),
   ])
   if (!room) return notFound("Room not found")
   if (!room.isLive) return badRequest("This room has ended.", "ROOM_ENDED")
@@ -55,15 +56,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   // Community rooms are gated by the persisted CommunityMember relation. The
   // browser cannot override this with communityId, isMember, or local state.
-  const [membership, access] = await Promise.all([
-    room.communityId !== null && !generalStudyRoom
-      ? db.communityMember.findUnique({
+  const membership = room.communityId !== null && !generalStudyRoom
+      ? await db.communityMember.findUnique({
           where: { communityId_userId: { communityId: room.communityId, userId: ctx.userId } },
           select: { id: true },
         })
-      : Promise.resolve({ id: "general-room" }),
-    canJoinLiveRoom(ctx.userId),
-  ])
+      : { id: "general-room" }
   if (!membership) return forbidden("Join this community before entering its focus room.", "NOT_MEMBER")
   if (!access.allowed) {
     return forbidden(

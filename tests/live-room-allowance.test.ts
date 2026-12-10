@@ -16,7 +16,7 @@ const db = {
   room: { updateMany: mock(async () => ({ count: 1 })) },
 }
 mock.module("../src/lib/db", () => ({ db }))
-const { beginLiveRoomSession, closeActiveLiveRoomSession, getEntitlement, heartbeatLiveRoomSession } = await import("../src/lib/entitlement")
+const { beginLiveRoomSession, canJoinLiveRoom, closeActiveLiveRoomSession, getEntitlement, heartbeatLiveRoomSession } = await import("../src/lib/entitlement")
 const { finalizeSession } = await import("../src/lib/finalize-session")
 
 const userId = "free-test-user"
@@ -56,6 +56,23 @@ function mockAllowance(overrides: Partial<FreeRoomAllowance> = {}) {
 
 afterEach(() => {
   setSystemTime()
+})
+
+test("admission reuses the checked allowance without accepting a second claim", async () => {
+  mockAllowance({ consumedSeconds: 120 })
+  setSystemTime(new Date("2026-11-30T01:00:00Z"))
+  const { state } = await canJoinLiveRoom(userId)
+  db.freeRoomAllowance.findUnique.mockClear()
+  db.subscription.findUnique.mockClear()
+
+  const entered = await beginLiveRoomSession(userId, "first", "room-a", state)
+  expect(entered.activeSessionId).toBe("first")
+  expect(entered.remainingFreeSeconds).toBe(1680)
+  expect(db.freeRoomAllowance.findUnique).not.toHaveBeenCalled()
+  expect(db.subscription.findUnique).not.toHaveBeenCalled()
+
+  await expect(beginLiveRoomSession(userId, "second", "room-b", state)).rejects.toThrow("already has an active live-room session")
+  expect((await getEntitlement(userId)).activeSessionId).toBe("first")
 })
 
 test("leaving freezes the shared allowance and rejoining another room resumes it", async () => {

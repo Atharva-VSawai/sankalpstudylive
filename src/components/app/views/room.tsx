@@ -17,6 +17,7 @@ import { AmbientSounds } from "@/components/app/ambient-sounds"
 import { Room, RoomEvent, Track, Participant, ParticipantEvent, ConnectionState, RemoteTrackPublication, LocalVideoTrack } from "livekit-client"
 import { buildRoomOptions, applyPolicyToAllRemoteTracks, applyRemoteQualityCap, reassertRemoteQualityCap, pauseRemoteTrack, resumeRemoteTrack, countSubscribedRemoteVideoTracks, ClientVideoPolicy } from "@/lib/video-quality-client"
 import { TimelapseCapture, isTimelapseSupported } from "@/lib/timelapse-capture"
+import { getPendingRoomExit, leaveLiveRoom, recordRoomExit, roomExitQuery } from "@/lib/room-exit-client"
 
 // ── Types ──
 type PomodoroConfig = { focusMin: number; breakMin: number; longBreakMin: number; rounds: number }
@@ -30,14 +31,6 @@ const PRESETS: { label: string; config: PomodoroConfig }[] = [
   { label: "90 / 20", config: { focusMin: 90, breakMin: 20, longBreakMin: 30, rounds: 3 } },
 ]
 
-function leaveLiveRoom(roomId: string, sessionId: string, signal?: AbortSignal) {
-  return api.post<{ durationMin?: number }>(
-    "/rooms/" + roomId + "/presence",
-    { action: "leave", sessionId },
-    { keepalive: true, signal },
-  )
-}
-
 export function RoomView({ id }: { id: string }) {
   const { me } = useAuth()
   const userId = me?.id
@@ -45,7 +38,7 @@ export function RoomView({ id }: { id: string }) {
   const { navigate } = useRouter()
   const qc = useQueryClient()
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ["room", id],
     queryFn: () => api.get<{ room: any }>(`/rooms/${id}`),
   })
@@ -170,6 +163,12 @@ export function RoomView({ id }: { id: string }) {
         setConnectionState(ConnectionState.Disconnected)
         setPhase("Checking room access…")
         let leftOnReload: string | null = null
+        const pendingExit = userId ? getPendingRoomExit(userId) : null
+        if (pendingExit && userId) {
+          setPhase("Finishing your previous room session…")
+          await qc.fetchQuery(roomExitQuery(userId, pendingExit.roomId, pendingExit.sessionId))
+          if (!isActiveAttempt()) return
+        }
         try { leftOnReload = sessionStorage.getItem(pendingLeaveKey) } catch {}
         if (leftOnReload) {
           setPhase("Finishing your previous room session…")
@@ -395,7 +394,7 @@ export function RoomView({ id }: { id: string }) {
       sessionIdRef.current = null
       if (sessionId) void leaveLiveRoom(id, sessionId).catch(() => {})
     }
-  }, [userId, id, retry, pendingLeaveKey])
+  }, [userId, id, retry, pendingLeaveKey, qc])
 
   // ── Cleanup on unmount ──
   useEffect(() => {
@@ -584,13 +583,21 @@ export function RoomView({ id }: { id: string }) {
     void finalizeTimelapseAndUpload()
     void lkRoomRef.current?.disconnect()
     lkRoomRef.current = null
-    let summaryId: string | null = null
+    if (!rejoin && userId && sessionId) {
+      recordRoomExit(userId, { roomId: id, sessionId })
+      sessionIdRef.current = null
+      void qc.fetchQuery(roomExitQuery(userId, id, sessionId)).then(() => {
+        void qc.invalidateQueries({ queryKey: ["rooms"] })
+        void qc.invalidateQueries({ queryKey: ["room-usage"] })
+      }, () => { /* The exit screen owns error feedback and retry. */ })
+      navigate(`/session-summary/${encodeURIComponent(sessionId)}?leavingRoom=${encodeURIComponent(id)}`, { replace: true })
+      return
+    }
     try {
       if (sessionId) {
         setFinalizing(true)
-        const result = await leaveLiveRoom(id, sessionId, AbortSignal.timeout(45_000))
+        await leaveLiveRoom(id, sessionId, AbortSignal.timeout(45_000))
         if (sessionIdRef.current === sessionId) sessionIdRef.current = null
-        if (result.durationMin && result.durationMin > 0) summaryId = sessionId
       }
     } catch {
       if (connectionAttemptRef.current === attempt) {
@@ -615,9 +622,9 @@ export function RoomView({ id }: { id: string }) {
       setError(null)
       setRetry((value) => value + 1)
     } else {
-      navigate(summaryId ? "/session-summary/" + summaryId : "/rooms")
+      navigate("/rooms")
     }
-  }, [id, navigate, qc, finalizeTimelapseAndUpload])
+  }, [id, userId, navigate, qc, finalizeTimelapseAndUpload])
 
   const canEndRoom = room?.owner?.id === me?.id || me?.role === "admin" || me?.role === "moderator"
   const endRoom = useCallback(() => {
@@ -721,8 +728,7 @@ export function RoomView({ id }: { id: string }) {
 
   const saveConfig = async (cfg: PomodoroConfig) => { setConfig(cfg); setShowSettings(false); try { await api.put("/pomodoro/settings", cfg); toast.success("Pomodoro settings saved") } catch (e: any) { toast.error(e.message) } }
 
-  if (isLoading && !admitted && !error) return <div className="p-10 text-center text-muted-foreground">Loading room…</div>
-  if (isError && !room && !admitted && !error && !finalizing) return (
+  if (isError && !room && !admitted && !error && !finalizing && connectionState !== ConnectionState.Connected) return (
     <div className="space-y-4 p-10 text-center">
       <p role="alert">Could not load room details.</p>
       <button type="button" className="underline" onClick={() => void refetch()}>Retry loading room</button>
@@ -731,7 +737,8 @@ export function RoomView({ id }: { id: string }) {
   )
 
   const count = participants.length
-  const isConnected = admitted && !error && !finalizing && connectionState === ConnectionState.Connected
+  const mediaConnected = !error && !finalizing && !exhausted && connectionState === ConnectionState.Connected
+  const isConnected = admitted && mediaConnected
   const status = connectionState === ConnectionState.Reconnecting || connectionState === ConnectionState.SignalReconnecting
     ? "Reconnecting…"
     : phase
@@ -781,8 +788,9 @@ export function RoomView({ id }: { id: string }) {
       </div>
 
       {/* ── Participant grid (real LiveKit participants, virtualized) ── */}
+      {mediaConnected && !admitted && <p role="status" className="px-4 py-2 text-center text-sm text-muted-foreground">Confirming room entry…</p>}
       <div className="flex-1 overflow-hidden p-2 md:p-3">
-        {!isConnected ? (
+        {!mediaConnected ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 px-4 text-center text-sm">
             {finalizing ? (
               <p role="status" className="inline-flex items-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Saving your session…</p>

@@ -1,3 +1,4 @@
+import type { FreeRoomAllowance, Subscription } from "@prisma/client"
 import { db } from "@/lib/db"
 import { closeSession } from "@/lib/study-session"
 import { isPaidPlanActive } from "@/lib/pricing"
@@ -93,8 +94,8 @@ function liveElapsedSeconds(row: { activeSessionStartedAt: Date | null; lastHear
   return Math.max(0, Math.floor((end.getTime() - row.activeSessionStartedAt.getTime()) / 1000))
 }
 
-// ── Public: read the user's full entitlement. Never throws. ──
-export async function getEntitlement(userId: string): Promise<Entitlement> {
+// Load the allowance and subscription together so a check can reuse both.
+async function readEntitlementState(userId: string) {
   const [sub, initialRow] = await Promise.all([
     db.subscription.findUnique({ where: { userId } }),
     getAllowanceRow(userId),
@@ -112,6 +113,10 @@ export async function getEntitlement(userId: string): Promise<Entitlement> {
     await scheduleFreeAllowanceAfterPaidPlan(userId, sub.expiresAt)
     row = await getAllowanceRow(userId)
   }
+  return { sub, row }
+}
+
+function entitlementFromState(sub: Subscription | null, row: FreeRoomAllowance): Entitlement {
   const isPaid = isPaidPlanActive(sub)
   const live = liveElapsedSeconds(row)
   const consumed = row.consumedSeconds + live
@@ -133,6 +138,11 @@ export async function getEntitlement(userId: string): Promise<Entitlement> {
     warningShown: !!row.warningShownAt,
     videoQuality,
   }
+}
+
+export async function getEntitlement(userId: string): Promise<Entitlement> {
+  const { sub, row } = await readEntitlementState(userId)
+  return entitlementFromState(sub, row)
 }
 
 // Start a fresh free allowance at the exact moment a paid entitlement ends.
@@ -163,35 +173,33 @@ export async function scheduleFreeAllowanceAfterPaidPlan(userId: string, startsA
 
 // ── Public: can the user join a live room right now? (server-authoritative) ──
 // Returns the entitlement so the caller can also return it to the client.
-export async function canJoinLiveRoom(userId: string): Promise<{ allowed: boolean; entitlement: Entitlement }> {
+export async function canJoinLiveRoom(userId: string) {
   // A browser reload/tab close may prevent the clean leave request from
   // arriving. Reap that stale live session before checking access, otherwise
   // a new token request could see only the last heartbeat and appear free.
-  await reapStaleLiveRoomSession(userId)
-  const ent = await getEntitlement(userId)
-  return { allowed: ent.canJoinLiveRoom, entitlement: ent }
+  let state = await readEntitlementState(userId)
+  if (await reapStaleLiveRoomSession(userId, state.row)) state = await readEntitlementState(userId)
+  const ent = entitlementFromState(state.sub, state.row)
+  return { allowed: ent.canJoinLiveRoom, entitlement: ent, state }
 }
 
-async function reapStaleLiveRoomSession(userId: string): Promise<void> {
-  const row = await db.freeRoomAllowance.findUnique({
-    where: { userId },
-    select: { activeSessionId: true, activeSessionStartedAt: true, lastHeartbeatAt: true },
-  })
-  if (!row?.activeSessionId || !row.activeSessionStartedAt) return
+async function reapStaleLiveRoomSession(userId: string, row: FreeRoomAllowance): Promise<boolean> {
+  if (!row.activeSessionId || !row.activeSessionStartedAt) return false
   const timeoutAt = row.lastHeartbeatAt
     ? new Date(row.lastHeartbeatAt.getTime() + LIVE_ROOM_HEARTBEAT_TIMEOUT_MS)
     : new Date()
-  if (timeoutAt.getTime() >= Date.now()) return
+  if (timeoutAt.getTime() >= Date.now()) return false
   const session = await db.studySession.findUnique({ where: { id: row.activeSessionId } })
   const endedAt = session?.endedAt ?? timeoutAt
   try {
     if (session && !session.endedAt) {
       const user = await db.user.findUnique({ where: { id: userId }, select: { timezone: true } })
-      await closeSession(session.id, user?.timezone ?? "Asia/Kolkata", endedAt)
+      await closeSession(session.id, user?.timezone ?? "Asia/Kolkata", endedAt, undefined, session)
     }
   } finally {
     await closeActiveLiveRoomSession(userId, row.activeSessionId, endedAt)
   }
+  return true
 }
 
 // ── Public: begin a live-room session for the user. ──
@@ -204,15 +212,15 @@ async function reapStaleLiveRoomSession(userId: string): Promise<void> {
 export async function beginLiveRoomSession(
   userId: string,
   studySessionId: string,
-  roomId: string
+  roomId: string,
+  prechecked?: Awaited<ReturnType<typeof readEntitlementState>>,
 ): Promise<Entitlement> {
   // Admission is deliberately a conditional database write. A read followed
   // by an unconditional update lets two tabs observe the same allowance and
   // both become active. Only one row exists per user, so this is the
   // cross-tab/device lock as well as the source of truth.
-  await reapStaleLiveRoomSession(userId)
-  const current = await getAllowanceRow(userId)
-  const paid = isPaidPlanActive(await db.subscription.findUnique({ where: { userId } }))
+  const { row: current, sub } = prechecked ?? (await canJoinLiveRoom(userId)).state
+  const paid = isPaidPlanActive(sub)
   if (current.activeSessionId) {
     throw new LiveRoomAlreadyActiveError()
   }
@@ -225,7 +233,8 @@ export async function beginLiveRoomSession(
     where: {
       userId,
       activeSessionId: null,
-      ...(paid ? {} : { consumedSeconds: { lt: FREE_ROOM_ALLOWANCE_SECONDS } }),
+      windowStartedAt: current.windowStartedAt,
+      consumedSeconds: current.consumedSeconds,
     },
     data: {
       activeSessionStartedAt: now,
@@ -235,11 +244,22 @@ export async function beginLiveRoomSession(
     },
   })
   if (claimed.count !== 1) {
-    const latest = await getEntitlement(userId)
-    if (!latest.isPaid && !latest.canJoinLiveRoom) throw new FreeAllowanceExhaustedError()
+    const latest = await canJoinLiveRoom(userId)
+    if (!latest.allowed) throw new FreeAllowanceExhaustedError()
+    // An expiry/reset or a completed leave can change the snapshot without
+    // claiming the slot. Retry once against the newly read state.
+    if (!latest.entitlement.hasActiveSession && prechecked) {
+      return beginLiveRoomSession(userId, studySessionId, roomId)
+    }
     throw new LiveRoomAlreadyActiveError()
   }
-  return getEntitlement(userId)
+  return entitlementFromState(sub, {
+    ...current,
+    activeSessionStartedAt: now,
+    activeSessionId: studySessionId,
+    activeRoomId: roomId,
+    lastHeartbeatAt: now,
+  })
 }
 
 export class FreeAllowanceExhaustedError extends Error {
@@ -264,9 +284,14 @@ export class LiveRoomAlreadyActiveError extends Error {
 //
 // Round a completed session up to the next second so repeated short joins
 // still spend time from the global allowance.
-export async function closeActiveLiveRoomSession(userId: string, sessionId: string, endedAt: Date): Promise<number> {
+export async function closeActiveLiveRoomSession(
+  userId: string, sessionId: string, endedAt: Date, knownAllowance?: FreeRoomAllowance | null,
+): Promise<number> {
+  let snapshot = knownAllowance && Date.now() - knownAllowance.windowStartedAt.getTime() < FREE_ROOM_WINDOW_MS
+    ? knownAllowance : null
   for (;;) {
-    const row = await getAllowanceRow(userId)
+    const row = snapshot ?? await getAllowanceRow(userId)
+    snapshot = null
     if (row.activeSessionId !== sessionId || !row.activeSessionStartedAt) return 0
     const timeoutAt = row.lastHeartbeatAt ? row.lastHeartbeatAt.getTime() + LIVE_ROOM_HEARTBEAT_TIMEOUT_MS : Infinity
     const cappedEnd = Math.min(endedAt.getTime(), timeoutAt)
@@ -274,7 +299,10 @@ export async function closeActiveLiveRoomSession(userId: string, sessionId: stri
     const remainingBefore = Math.max(0, FREE_ROOM_ALLOWANCE_SECONDS - row.consumedSeconds)
     const accrual = Math.min(elapsed, remainingBefore)
     const closed = await db.freeRoomAllowance.updateMany({
-      where: { userId, activeSessionId: sessionId, activeSessionStartedAt: row.activeSessionStartedAt },
+      where: {
+        userId, activeSessionId: sessionId, activeSessionStartedAt: row.activeSessionStartedAt,
+        windowStartedAt: row.windowStartedAt, lastHeartbeatAt: row.lastHeartbeatAt,
+      },
       data: {
         consumedSeconds: { increment: accrual },
         activeSessionStartedAt: null,

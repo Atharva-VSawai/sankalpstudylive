@@ -1,11 +1,13 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { SessionNoteDialog } from "@/components/app/session-note-dialog"
 import { CalendarDays, CheckCircle2, Clock3, Flame, Gauge, Home, RefreshCw, Target, TimerReset, Trophy, Zap } from "lucide-react"
 import { api } from "@/lib/api-client"
 import { useRouter } from "@/lib/router"
+import { useAuth } from "@/lib/auth-context"
+import { roomExitQuery } from "@/lib/room-exit-client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
@@ -53,17 +55,37 @@ function sessionType(session: Summary["session"]) {
 }
 
 export function SessionSummaryView({ sessionId }: { sessionId: string }) {
-  const { navigate } = useRouter()
+  const { navigate, route } = useRouter()
+  const { me } = useAuth()
   const [noteOpen, setNoteOpen] = useState(false)
+  const leavingRoom = route.query.get("leavingRoom")
+  const exit = useQuery({
+    ...roomExitQuery(me?.id ?? "", leavingRoom ?? "", sessionId),
+    enabled: Boolean(me && leavingRoom),
+  })
+  const shortExit = Boolean(leavingRoom && exit.isSuccess && exit.data.durationMin === 0)
+  useEffect(() => {
+    if (shortExit) navigate("/rooms", { replace: true })
+  }, [navigate, shortExit])
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["study", "session-summary", sessionId],
     queryFn: () => api.get<Summary>(`/study/sessions/${sessionId}/summary`),
-    // The room fires finalization before navigating here. Briefly retry while
-    // the server commits the finalized row, but still surface a real error if
-    // the authenticated stop request failed.
-    retry: 5,
+    enabled: !leavingRoom || (exit.isSuccess && !shortExit),
+    retry: 2,
     retryDelay: (attempt) => Math.min(750, 150 + attempt * 150),
   })
+
+  if (leavingRoom && (!exit.isSuccess || shortExit)) {
+    return <div className="mx-auto flex min-h-[60vh] max-w-xl items-center px-4"><Card className="w-full">
+      <CardHeader><CardTitle>You left the room</CardTitle><CardDescription role={exit.isError ? "alert" : "status"}>
+        {exit.isError ? "We couldn’t confirm your session was saved." : shortExit ? "Session saved. Returning to rooms…" : "Saving your study session…"}
+      </CardDescription></CardHeader>
+      <CardContent className="flex flex-wrap gap-2">
+        {exit.isError && <Button onClick={() => void exit.refetch()}>Retry saving session</Button>}
+        <Button variant="outline" onClick={() => navigate("/rooms", { replace: true })}>Back to rooms</Button>
+      </CardContent>
+    </Card></div>
+  }
 
   if (isLoading) {
     return <div className="mx-auto flex min-h-[60vh] max-w-4xl items-center justify-center px-4"><div className="text-center"><RefreshCw className="mx-auto mb-3 size-7 animate-spin text-brand-emerald" /><p className="text-sm text-muted-foreground">Loading your finalized session…</p></div></div>
