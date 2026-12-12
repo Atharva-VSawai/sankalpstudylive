@@ -59,6 +59,6 @@ export const TimelapseCamera = forwardRef<TimelapseCameraHandle, Props>(function
 });
 
 const panel = StyleSheet.create({
-  frame: { height: 190, borderRadius: 16, overflow: 'hidden', backgroundColor: '#071411' },
+  frame: { height: 190, borderRadius: 16, overflow: 'hidden', backgroundColor: '#12162E' },
   label: { margin: 10, color: '#fff', fontWeight: '700' },
 });

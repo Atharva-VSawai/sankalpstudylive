@@ -1,6 +1,9 @@
 "use client"
 
 import { useState } from "react"
+import Image from "next/image"
+import { motion, useReducedMotion } from "framer-motion"
+import { studying, useGuestRooms } from "./guest-rooms"
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api-client"
 import { useRouter, Link } from "@/lib/router"
@@ -14,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { ExamMarquee } from "@/components/app/exam-marquee"
 
 export function LandingView() {
+  const reduced = useReducedMotion()
   const { navigate } = useRouter()
   const { me } = useAuth()
   const [examQuery, setExamQuery] = useState("")
@@ -22,115 +26,94 @@ export function LandingView() {
     queryKey: ["communities", "landing"],
     queryFn: () => api.get<{ communities: any[] }>("/communities"),
   })
+  const previews = useGuestRooms(!me)
   const roomQuery = useQuery({
     queryKey: ["rooms", "landing"],
+    enabled: !!me,
     queryFn: () => api.get<{ rooms: any[] }>("/rooms", { live: true, public: true, limit: 6 }),
   })
 
   const generalQuery = useQuery({
     queryKey: ["rooms", "landing", "general"],
     queryFn: () => api.get<{ rooms: any[] }>("/rooms", { q: "General Study", public: true, limit: 6 }),
-    enabled: roomQuery.isSuccess && roomQuery.data.rooms.length === 0,
+    enabled: !!me && roomQuery.isSuccess && roomQuery.data.rooms.length === 0,
   })
   const communities = communityQuery.data?.communities ?? []
   const matchingCommunities = communities.filter((community) =>
     `${community.name} ${community.examGoal}`.toLowerCase().includes(examQuery.trim().toLowerCase()),
   )
-  const liveRooms = roomQuery.data?.rooms ?? []
+  const liveRooms = me ? roomQuery.data?.rooms ?? [] : previews.data?.rooms.filter(r => r.participantCount > 0) ?? []
+  const activity = me ? roomQuery : previews
   const general = generalQuery.data?.rooms.find((room) => room.isDefaultRoom && room.name === "General Study Focus Room")
   const suggestedExam = communities.find((community) => community.slug === "gate")
 
   return (
-    <div>
-      {/* Hero */}
+    <div className="landing">
       <section className="relative overflow-hidden hero-glow">
-        {/* Floating decorative orbs */}
-        <div className="absolute top-20 left-10 size-32 rounded-full bg-brand-emerald/10 blur-3xl animate-float-slow" />
-        <div className="absolute top-40 right-20 size-40 rounded-full bg-brand-saffron/10 blur-3xl animate-float-slower" />
-        <div className="mx-auto max-w-7xl px-4 py-20 md:py-28 relative">
-          <div className="grid lg:grid-cols-2 gap-12 items-center">
-            <div className="fade-in">
-              <span className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
-                <span className="size-1.5 rounded-full bg-brand-emerald" /> Built for India's exam aspirants
+        <div className="mx-auto max-w-7xl px-5 sm:px-8 py-12 lg:py-20">
+          <div className="grid lg:grid-cols-[.94fr_1.06fr] gap-10 xl:gap-16 items-center">
+            <div className="hero-copy max-w-xl">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-primary">
+                <Sparkles className="size-4" /> Built for India's exam aspirants
               </span>
-              <h1 className="mt-5 text-4xl md:text-6xl font-bold tracking-tight leading-[1.05]">
-                Study with people preparing for the{" "}
-                <span className="text-brand-gradient">same goal.</span>
+              <h1 className="mt-5 text-[clamp(2.65rem,5.1vw,4.6rem)] font-bold tracking-[-.055em] leading-[1.05]">
+                Study together.<br /><span className="text-brand-gradient">Stay focused.</span>
               </h1>
-              <p className="mt-5 text-lg text-muted-foreground max-w-xl">
-                Join live video study rooms and exam communities — GATE, JEE, NEET, UPSC, CAT, SSC, Banking, MPSC, Placements & DSA. Show up, stay accountable, and grow your streak.
+              <p className="mt-5 text-base sm:text-lg leading-relaxed text-muted-foreground max-w-md">
+                Find people preparing for the same exam. Join a quiet video room, set a timer and build your daily study streak.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
-                <Button size="lg" className="h-12 px-6 text-base" onClick={() => navigate(me ? "/communities" : "/signup?next=%2Fcommunities")}>
+                <Button size="lg" className="h-12 px-6 text-base max-sm:w-full" onClick={() => navigate(me ? "/communities" : "/signup?next=%2Fcommunities")}>
                   Start Studying <ArrowRight className="size-4" />
                 </Button>
-                <Button size="lg" variant="outline" className="h-12 px-6 text-base" onClick={() => navigate("/rooms")}>
-                  Browse live rooms
+                <Button size="lg" variant="outline" className="h-12 px-6 text-base max-sm:w-full" onClick={() => navigate("/rooms")}>
+                  {me ? "Browse live rooms" : "View rooms as a guest"}
                 </Button>
               </div>
-              <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+              <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:text-sm text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-4 text-brand-emerald" /> Mic defaults off</span>
                 <span className="inline-flex items-center gap-1.5"><Timer className="size-4 text-brand-emerald" /> Pomodoro built-in</span>
                 <span className="inline-flex items-center gap-1.5"><Flame className="size-4 text-accent-foreground text-orange-500" /> Streaks</span>
               </div>
             </div>
 
-            {/* Hero visual: mock live room grid */}
-            <div className="relative fade-in">
-              <div className="absolute -inset-4 bg-brand-gradient opacity-10 blur-2xl rounded-3xl" />
-              <Card className="relative overflow-hidden">
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold">Example focus room</span>
-                    </div>
-                    <span className="text-xs text-muted-foreground inline-flex items-center gap-1"><Users className="size-3" /> 6 sample participants</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      ["Aarav", "GATE"], ["Diya", "NEET"], ["Vihaan", "UPSC"],
-                      ["Ananya", "JEE"], ["Kabir", "CAT"], ["Ishita", "DSA"],
-                    ].map(([n, exam], i) => (
-                      <div key={i} className="aspect-[4/3] rounded-lg bg-gradient-to-br from-emerald-900/40 to-emerald-700/20 border border-emerald-500/20 flex flex-col items-center justify-center gap-1.5 relative">
-                        <Avatar name={n} size={40} ring />
-                        <span className="text-[10px] font-medium">{n}</span>
-                        <span className="text-[9px] text-muted-foreground">{exam}</span>
-                        {i === 0 && <span className="absolute top-1 right-1 text-[8px] bg-brand-emerald text-white px-1 rounded">host</span>}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-3 flex items-center justify-between rounded-lg bg-accent/40 px-3 py-2">
-                    <span className="text-xs inline-flex items-center gap-1.5"><Timer className="size-3.5 text-brand-emerald" /> Sample timer <span className="font-mono font-semibold">14:32</span></span>
-                    <span className="text-xs text-muted-foreground">25 min Pomodoro</span>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+            <motion.div className="relative mx-auto w-full max-w-2xl"
+              initial={reduced ? false : { opacity: .6, y: 16 }} animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: .72, ease: [0.2, .8, .2, 1] }}>
+              <div className="study-scene overflow-hidden rounded-[1.75rem] sm:rounded-[2.5rem] shadow-[0_24px_60px_-22px_rgba(60,43,106,.45)]">
+                <Image src="/study-dusk.webp" width={1402} height={1122} unoptimized priority
+                  alt="A student studying at sunset with friends on a video call" className="w-full" />
+              </div>
+              <Button onClick={() => navigate("/rooms")} variant="outline" className="absolute bottom-4 left-4 sm:bottom-6 sm:left-6 h-11 rounded-full bg-white/95 text-slate-900 dark:bg-white/95 hover:text-indigo-800 shadow-lg">
+                <Video className="size-4 text-indigo-700" /> {me ? "Browse live rooms" : "10-minute preview · No sign-in"}
+              </Button>
+            </motion.div>
           </div>
         </div>
       </section>
 
       {/* Live rooms strip */}
       <section className="border-y bg-card/40">
-        <div className="mx-auto max-w-7xl px-4 py-10">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8 py-10">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold flex items-center gap-2">{liveRooms.length > 0 && <LiveDot />} Live right now</h2>
+            <h2 className="text-xl sm:text-2xl font-semibold flex items-center gap-2">{liveRooms.length > 0 && <LiveDot label="" />} Live right now</h2>
             <Link to="/rooms" className="text-sm text-brand-emerald hover:underline inline-flex items-center gap-1">All rooms <ChevronRight className="size-3.5" /></Link>
           </div>
-          {roomQuery.isPending ? <p role="status" className="text-sm text-muted-foreground">Checking active rooms…</p> : roomQuery.isError || liveRooms.length === 0 ? (
-            <Card><CardContent className="space-y-4 py-8 text-center text-sm text-muted-foreground">
-              <p>{roomQuery.isError ? "Room activity is temporarily unavailable." : "No rooms are active right now."}</p>
+          {activity.isPending ? <p role="status" className="text-sm text-muted-foreground">Checking active rooms…</p> : activity.isError || liveRooms.length === 0 ? (
+            <Card className="py-0"><CardContent className="space-y-4 py-8 text-center text-sm text-muted-foreground">
+              <p>{activity.isError ? "Room activity is temporarily unavailable." : "No rooms are active right now."}</p>
               <div className="flex flex-wrap justify-center gap-3">
-                {general && <Button asChild variant="outline"><Link to={`/rooms/${general.id}`}>{me ? "Enter General Study" : "Sign in for General Study"}</Link></Button>}
-                {suggestedExam && <Button asChild variant="outline"><Link to="/communities/gate">Explore GATE</Link></Button>}
-                <Button asChild><Link to="/study">Open Solo Study</Link></Button>
+                {!me && <Button asChild><Link to="/rooms">Choose an exam room</Link></Button>}
+                {me && general && <Button asChild variant="outline"><Link to={`/rooms/${general.id}`}>Enter General Study</Link></Button>}
+                {me && suggestedExam && <Button asChild variant="outline"><Link to="/communities/gate">Explore GATE</Link></Button>}
+                {me && <Button asChild><Link to="/study">Open Solo Study</Link></Button>}
               </div>
             </CardContent></Card>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {liveRooms.slice(0, 6).map((r: any) => (
                 <Link key={r.id} to={`/rooms/${r.id}`}>
-                  <Card className="hover:shadow-md transition-shadow h-full">
+                  <Card className="py-0 h-full">
                     <CardContent className="p-4">
                       <div className="flex items-center justify-between mb-2">
                         <LiveDot label="LIVE" />
@@ -139,10 +122,10 @@ export function LandingView() {
                       <h3 className="font-semibold truncate">{r.name}</h3>
                       <p className="text-xs text-muted-foreground truncate">{r.description || "Focus room"}</p>
                       <div className="mt-3 flex items-center justify-between">
-                        <span className="text-xs inline-flex items-center gap-1.5">
+                        {me ? <span className="text-xs inline-flex items-center gap-1.5">
                           <Avatar name={r.owner?.displayName} size={18} />
                           {r.owner?.displayName}
-                        </span>
+                        </span> : <span className="text-sm text-primary">View as guest</span>}
                         {r.community && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded font-medium" style={{ background: `${r.community.color}22`, color: r.community.color }}>
                             {r.community.name}
@@ -162,22 +145,22 @@ export function LandingView() {
       <ExamMarquee />
 
       {/* All communities (compact grid below spotlights) */}
-      <section className="mx-auto max-w-7xl px-4 py-14">
+      <section className="mx-auto max-w-7xl px-5 sm:px-8 py-14">
         <div className="text-center max-w-2xl mx-auto mb-8">
           <h2 className="text-2xl md:text-3xl font-bold">Find your exam community</h2>
           <Input className="mx-auto mt-4 max-w-sm" aria-label="Search exams" placeholder="Search exams or communities" value={examQuery} onChange={(event) => setExamQuery(event.target.value)} />
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        <div className="grid min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {matchingCommunities.map((c: any) => (
-            <Link key={c.id} to={`/communities/${c.slug}`}>
-              <Card className="hover:shadow-md transition-all hover:-translate-y-0.5 h-full">
+            <Link className="min-w-0" key={c.id} to={me ? `/communities/${c.slug}` : `/rooms?exam=${encodeURIComponent(c.name)}`}>
+              <Card className="py-0 h-full">
                 <CardContent className="p-4 flex items-center gap-3">
                   <span className="size-10 rounded-xl flex items-center justify-center text-white font-bold shrink-0" style={{ background: c.color }}>
                     {c.name.slice(0, 2).toUpperCase()}
                   </span>
                   <div className="min-w-0">
                     <div className="font-semibold truncate">{c.name}</div>
-                    <div className="text-xs text-muted-foreground truncate">{c.liveRooms > 0 ? `${c.liveRooms} live · ` : ""}{c.memberCount} members</div>
+                    <div className="text-xs text-muted-foreground truncate">{me ? `${c.liveRooms > 0 ? `${c.liveRooms} live · ` : ""}${c.memberCount} members` : previews.data ? studying(previews.data.rooms.reduce((n, r) => n + ((r.community?.slug ?? "general") === c.slug ? r.participantCount : 0), 0)) : "View rooms"}</div>
                   </div>
                 </CardContent>
               </Card>
@@ -191,7 +174,7 @@ export function LandingView() {
 
       {/* How it works */}
       <section className="bg-card/40 border-y">
-        <div className="mx-auto max-w-7xl px-4 py-14">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8 py-14">
           <div className="text-center max-w-2xl mx-auto mb-10">
             <h2 className="text-2xl md:text-3xl font-bold">How Sankalp works</h2>
             <p className="mt-2 text-muted-foreground">Three steps to a better study habit.</p>
@@ -202,7 +185,7 @@ export function LandingView() {
               { icon: <Video className="size-5" />, n: "2", t: "Enter a live study room", d: "Camera optional, mic off by default. A shared Pomodoro keeps everyone in sync." },
               { icon: <Trophy className="size-5" />, n: "3", t: "Build your streak", d: "Server-tracked study time earns XP, badges and leaderboard rank. Show up daily." },
             ].map((s) => (
-              <Card key={s.n}>
+              <Card key={s.n} className="py-0">
                 <CardContent className="p-6">
                   <div className="flex items-center gap-3 mb-3">
                     <span className="size-10 rounded-xl bg-brand-gradient text-white flex items-center justify-center">{s.icon}</span>
@@ -218,10 +201,10 @@ export function LandingView() {
       </section>
 
       {/* Study statistics */}
-      <section className="mx-auto max-w-7xl px-4 py-14">
+      <section className="mx-auto max-w-7xl px-5 sm:px-8 py-14">
         <div className="grid sm:grid-cols-3 gap-4">
           <StudyFact icon={<Flame className="size-5 text-orange-500" />} label="Streak milestone" value="100 days" sub="Unstoppable badge" tint="bg-orange-50 dark:bg-orange-950/30" />
-          <StudyFact icon={<Clock className="size-5 text-brand-emerald" />} label="Default Pomodoro" value="25 / 5 min" sub="Focus / break cycles" tint="bg-emerald-50 dark:bg-emerald-950/30" />
+          <StudyFact icon={<Clock className="size-5 text-brand-emerald" />} label="Default Pomodoro" value="25 / 5 min" sub="Focus / break cycles" tint="bg-secondary" />
           <StudyFact icon={<BookOpen className="size-5 text-accent-foreground" />} label="Exam tracks available" value={communities.length ? String(communities.length) : "—"} sub="GATE, JEE, NEET, UPSC & more" tint="bg-amber-50 dark:bg-amber-950/30" />
         </div>
       </section>
@@ -247,12 +230,12 @@ export function LandingView() {
       </section>
 
       {/* CTA */}
-      <section className="mx-auto max-w-7xl px-4 pb-16">
-        <Card className="overflow-hidden border-0">
+      <section className="mx-auto max-w-7xl px-5 sm:px-8 pb-16">
+        <Card className="overflow-hidden border-0 py-0">
           <CardContent className="relative p-10 md:p-16 bg-brand-gradient text-white text-center">
             <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "radial-gradient(circle at 20% 20%, white 1px, transparent 1px)", backgroundSize: "24px 24px" }} />
             <div className="relative">
-              <Logo className="justify-center mb-4" />
+              <Logo className="justify-center mb-4" withText={false} />
               <h2 className="text-3xl md:text-4xl font-bold">Your resolve starts today.</h2>
               <p className="mt-3 text-white/80 max-w-xl mx-auto">Open Solo Study or choose a room for your next focus session.</p>
               <Button size="lg" variant="secondary" className="mt-6 h-12 px-8 text-base" onClick={() => navigate("/study")}>
@@ -268,7 +251,7 @@ export function LandingView() {
 
 function StudyFact({ icon, label, value, sub, tint }: { icon: React.ReactNode; label: string; value: string; sub: string; tint: string }) {
   return (
-    <Card><CardContent className="p-5 flex items-center gap-4">
+    <Card className="py-0"><CardContent className="p-5 flex items-center gap-4">
       <span className={`size-11 rounded-xl flex items-center justify-center ${tint}`}>{icon}</span>
       <div>
         <div className="text-xs text-muted-foreground">{label}</div>

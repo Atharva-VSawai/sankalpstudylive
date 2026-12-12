@@ -19,7 +19,7 @@ export function GoalProgress({ percent }: { percent: number }) {
   }, [percent, reduced, value]);
 
   return <View accessibilityRole="progressbar" accessibilityLabel="Daily study goal" accessibilityValue={{ min: 0, max: 100, now: percent }} style={[progressStyles.track, { backgroundColor: c.line }]}>
-    <Animated.View style={[progressStyles.fill, { backgroundColor: c.emerald, transform: [{ scaleX: value }] }]} />
+    <Animated.View style={[progressStyles.fill, { backgroundColor: c.accent, transform: [{ scaleX: value }] }]} />
   </View>;
 }
 

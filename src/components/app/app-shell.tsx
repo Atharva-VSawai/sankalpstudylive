@@ -1,5 +1,9 @@
 "use client"
 
+import { PageMotion } from "./page-motion"
+import { Menu } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { PassReward } from "./pass-reward"
 import { useEffect, useMemo } from "react"
 import { useRouter, Link } from "@/lib/router"
 import { useAuth } from "@/lib/auth-context"
@@ -14,6 +18,7 @@ import { Toaster } from "@/components/ui/toaster"
 import { toast } from "sonner"
 
 // Views
+import { GuestRoom, GuestRooms } from "@/components/app/views/guest-rooms"
 import { LandingView } from "@/components/app/views/landing"
 import { AuthView } from "@/components/app/views/auth"
 import { OnboardingView } from "@/components/app/views/onboarding"
@@ -46,7 +51,8 @@ export function AppShell() {
 
   const query = route.query.toString()
   const destination = query ? `${path}?${query}` : path
-  const requiresAuth = AUTHED_PREFIXES.some((p) => path === p || path.startsWith(p + "/"))
+  const guestRoute = !me && (path === "/rooms" || /^\/rooms\/[\w-]+$/.test(path))
+  const requiresAuth = !guestRoute && AUTHED_PREFIXES.some((p) => path === p || path.startsWith(p + "/"))
   const isAdminArea = path === "/admin" || path.startsWith("/admin/")
   // Only individual room views (e.g. /rooms/abc123) are full-screen (no chrome).
   // The /rooms listing page uses the normal authenticated layout with sidebar.
@@ -93,10 +99,11 @@ export function AppShell() {
   }
 
   // Individual room view is full-screen (no chrome) — only /rooms/[id], not /rooms listing
-  if (isIndividualRoom && me) {
+  if (isIndividualRoom && (me || guestRoute)) {
     return (
       <div className="min-h-screen flex flex-col bg-background">
         {view}
+        {me && <PassReward key={me.id} userId={me.id} />}
         <Toaster />
       </div>
     )
@@ -113,10 +120,9 @@ export function AppShell() {
       )}
       <div className="flex flex-1 w-full">
         {me && !isMarketing && <AppSidebar />}
-        <main className="flex-1 min-w-0 fade-in">
-          {view}
-        </main>
+        <PageMotion path={path}>{view}</PageMotion>
       </div>
+      {me && <PassReward key={me.id} userId={me.id} />}
       <Footer />
       {me && !isMarketing && <MobileNav />}
       <Toaster />
@@ -124,20 +130,31 @@ export function AppShell() {
   )
 }
 
+const publicLinks = [
+  ["/communities", "Communities"], ["/rooms", "Live Rooms"],
+  ["/leaderboard", "Leaderboard"], ["/pricing", "Pricing"],
+]
+
 function MarketingHeader() {
   const { me } = useAuth()
-  const { navigate } = useRouter()
+  const { navigate, route } = useRouter()
   return (
     <header className="sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4">
-        <Link to="/" aria-label="Sankalp home" className="flex shrink-0 items-center"><BrandLogo variant="compact" className="hidden min-[360px]:inline-flex md:hidden" /><BrandLogo variant="icon" className="min-[360px]:hidden" /><BrandLogo variant="full" className="hidden md:inline-flex" /></Link>
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-          <Link to="/communities" className="text-muted-foreground hover:text-foreground">Communities</Link>
-          <Link to="/rooms" className="text-muted-foreground hover:text-foreground">Live Rooms</Link>
-          <Link to="/leaderboard" className="text-muted-foreground hover:text-foreground">Leaderboard</Link>
-          <Link to="/pricing" className="text-muted-foreground hover:text-foreground">Pricing</Link>
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-3 sm:px-8">
+        <Link to="/" aria-label="Sankalp home" className="flex shrink-0 items-center"><BrandLogo variant="compact" className="hidden min-[440px]:inline-flex md:hidden" /><BrandLogo variant="icon" className="min-[440px]:hidden" /><BrandLogo variant="full" className="hidden md:inline-flex" /></Link>
+        <nav aria-label="Explore" className="hidden lg:flex items-center gap-7 text-sm font-medium">
+          {publicLinks.map(([to, label]) => <Link key={to} to={to} aria-current={route.path === to ? "page" : undefined}
+            className="text-muted-foreground hover:text-primary aria-[current=page]:text-primary">{label}</Link>)}
         </nav>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-0.5 sm:gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button className="lg:hidden" aria-label="Explore" variant="ghost" size="icon"><Menu /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {publicLinks.map(([to, label]) => <DropdownMenuItem key={to} onSelect={() => navigate(to)}>{label}</DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <ThemeToggle />
           {me ? (
             <Button size="sm" onClick={() => navigate("/dashboard")}>Open app</Button>
@@ -163,6 +180,8 @@ function renderView(path: string, segments: string[], me: any): React.ReactNode 
   if (path === "/terms") return <LegalView doc="terms" />
   if (path === "/community-guidelines") return <LegalView doc="guidelines" />
 
+  if (!me && path === "/rooms") return <GuestRooms />
+  if (!me && /^\/rooms\/[\w-]+$/.test(path)) return <GuestRoom key={segments[1]} id={segments[1]} />
   if (!me) {
     // Not authed but on a gated page — the effect will redirect; show a placeholder meanwhile.
     return <div className="p-10 text-center text-muted-foreground">Redirecting…</div>

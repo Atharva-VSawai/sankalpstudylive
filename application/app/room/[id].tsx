@@ -1,3 +1,6 @@
+import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Video, VideoOff, Timer, Clapperboard, LayoutGrid, LogOut, ArrowLeft } from "lucide-react-native";
 import { RoomWhiteboard } from "../../components/RoomWhiteboard";
 import { useReducedMotion } from "../../lib/motion";
 import React, { useEffect, useRef, useState } from "react";
@@ -8,8 +11,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Field, Loading, styles } from "../../components/ui";
 import { API_URL, api, tokenStore, ApiError } from "../../lib/api";
 import { useAppColors } from "../../lib/theme";
-import { purchaseFocusPass } from "../../lib/focus-pass";
-import { LiveRoom, type LiveRoomHandle } from "../../components/LiveRoom";
+import { limitReached } from "../../lib/billing";
+import { LiveRoom, type LiveRoomHandle, type VideoPolicy } from "../../components/LiveRoom";
 import {
   TimelapseCamera,
   type TimelapseCameraHandle,
@@ -36,6 +39,8 @@ type RoomData = {
   name: string;
   description?: string;
   participantCount?: number;
+  isLive: boolean;
+  community?: { slug: string; name: string };
   pomodoroConfig?: {
     focusMin?: number;
     breakMin?: number;
@@ -60,6 +65,8 @@ function formatTime(seconds: number) {
 
 export default function Room() {
   const c = useAppColors();
+  const { top, bottom } = useSafeAreaInsets();
+  const [needsGroup, setNeedsGroup] = useState(false);
   const qc = useQueryClient();
   const reduced = useReducedMotion();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -67,13 +74,13 @@ export default function Room() {
   const [showTools, setShowTools] = useState(false);
   const [roomNotice, setRoomNotice] = useState<string>();
   const [detailAttempt, setDetailAttempt] = useState(0);
+  const [policy,setPolicy]=useState<VideoPolicy>();
   const [token, setToken] = useState<string>();
   const [livekitUrl, setLivekitUrl] = useState<string>();
   const [sessionId, setSessionId] = useState<string>();
   const [freeTimeEndsAt, setFreeTimeEndsAt] = useState<number>();
-  const [showPass, setShowPass] = useState(false);
-  const [exhausted, setExhausted] = useState(false);
-  const [buyingPass, setBuyingPass] = useState(false);
+  const redirecting=useRef(false);
+  const warned=useRef(false);
   const [leaving, setLeaving] = useState(false);
   const [joining, setJoining] = useState(false);
   const [joined, setJoined] = useState(false);
@@ -141,6 +148,8 @@ export default function Room() {
   const remaining = freeTimeEndsAt === undefined ? undefined : Math.max(0, Math.ceil((freeTimeEndsAt - roomNow) / 1000));
   const syncAllowance = (entitlement: Entitlement) => {
     const now = Date.now();
+    if(entitlement.warningShown)warned.current=true;
+    else if(entitlement.remainingFreeSeconds>300)warned.current=false;
     setRoomNow(now);
     setFreeTimeEndsAt(entitlement.isPaid ? undefined : now + entitlement.remainingFreeSeconds * 1000);
   };
@@ -189,32 +198,20 @@ export default function Room() {
     } else {
       activeSession.current = undefined;
     }
+    if (currentSession) void qc.invalidateQueries();
     if (roomScreen.current !== id) return;
     if (summaryId) router.replace({ pathname: "/session-summary/[id]", params: { id: summaryId } });
     else if (navigate) router.replace("/(tabs)/rooms");
   };
 
   const offerPass = () => {
-    setExhausted(true);
-    setShowPass(true);
-  };
-
-  const buyPass = async () => {
-    if (buyingPass) return;
-    setBuyingPass(true);
-    try {
-      await purchaseFocusPass();
-      setShowPass(false);
-      setExhausted(false);
-      setRoomNotice(undefined);
-      void qc.invalidateQueries({ queryKey: ["subscription"] });
-      void qc.invalidateQueries({ queryKey: ["payments"] });
-      Alert.alert("Focus Pass activated", "You can rejoin the room now.");
-    } catch (error) {
-      Alert.alert("Checkout not completed", error instanceof Error ? error.message : "Try again when you’re ready.");
-    } finally {
-      setBuyingPass(false);
-    }
+    if (redirecting.current || roomScreen.current !== id) return;
+    redirecting.current=true;
+    setShowPersonalPomo(false);
+    setShowTools(false);
+    if(ReactNative.Platform.OS==='android')ReactNative.ToastAndroid.show('Free room time ended. Choose a plan or study solo.',ReactNative.ToastAndroid.LONG);
+    void qc.invalidateQueries({queryKey:['subscription']});
+    router.replace({pathname:'/pricing',params:{reason:'limit',roomId:id}});
   };
 
   useEffect(() => {
@@ -240,14 +237,19 @@ export default function Room() {
           `/rooms/${id}/heartbeat`, { sessionId },
         );
         if (!current || cleanedUp.current || activeSession.current !== sessionId) return;
-        if (result.exhausted || result.timedOut) {
-          void leave(false, result.exhausted ? "Your free room time has ended." : "Connection timed out. Join again to continue.", false, true);
-          if (result.exhausted) offerPass();
+        if (limitReached(result) || result.timedOut) {
+          void leave(false, limitReached(result) ? "Your free room time has ended." : "Connection timed out. Join again to continue.", false, true);
+          if (limitReached(result)) offerPass();
           return;
         }
         syncAllowance(result);
       } catch (error) {
         if (current && !cleanedUp.current && activeSession.current === sessionId && error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          if(error.code==='FREE_ALLOWANCE_EXHAUSTED'){
+            void leave(false,undefined,false,true);
+            offerPass();
+            return;
+          }
           void leave(false, "Your room admission expired. Join again to continue.");
         }
       } finally { pending = false; }
@@ -257,12 +259,30 @@ export default function Room() {
     return () => { current = false; checkAllowanceRef.current = null; clearInterval(heartbeat); };
   }, [id, sessionId]);
   useEffect(() => {
-    if (remaining === 0) void checkAllowanceRef.current?.();
+    if (remaining === 0) {
+      // Confirm with the server at zero, including when a previous heartbeat is still in flight.
+      void checkAllowanceRef.current?.();
+      const retry=setInterval(()=>void checkAllowanceRef.current?.(),2500);
+      return ()=>clearInterval(retry);
+    }
+    if (remaining !== undefined && remaining <= 300 && !warned.current) {
+      warned.current=true;
+      if (ReactNative.Platform.OS==='android') ReactNative.ToastAndroid.show("Less than five minutes of free room time left",ReactNative.ToastAndroid.LONG);
+      void api.post('/entitlement/warning-shown').catch(()=>undefined);
+    }
   }, [remaining]);
+  useEffect(()=>{
+    if(!sessionId)return;
+    const listener=ReactNative.AppState.addEventListener('change',state=>{
+      if(state==='active')void checkAllowanceRef.current?.();
+    });
+    return ()=>listener.remove();
+  },[sessionId]);
 
   useEffect(() => {
     if (!joined || !showTools) return;
     let current = true;
+    let pending = false;
     const read = async () => {
       const [chatResult, detail] = await Promise.all([
         api.get<{ messages: typeof messages }>(`/rooms/${id}/messages`),
@@ -272,16 +292,20 @@ export default function Room() {
       setMessages(chatResult.messages);
       setSharedTimer(detail.timer);
     };
-    const refresh = () => void read().catch(() => undefined);
+    const refresh = () => {
+      if (pending) return;
+      pending = true;
+      void read().catch(() => undefined).finally(() => { pending = false; });
+    };
     refresh();
     const interval = setInterval(refresh, 3500);
     return () => { current = false; clearInterval(interval); };
   }, [id, joined, showTools]);
 
   const join = async () => {
-    if (joining || leaving) return;
+    if (joining || leaving || joined || activeSession.current) return;
     setRoomNotice(undefined);
-    setExhausted(false);
+    warned.current=false;
     setDisconnectRequested(false);
     setJoining(true);
     cleanedUp.current = false;
@@ -289,6 +313,7 @@ export default function Room() {
     try {
       const result = await api.post<{
         token: string;
+        entitlement?: {videoQuality?:VideoPolicy};
         serverUrl?: string;
         url?: string;
       }>(`/rooms/${id}/token`, {});
@@ -297,6 +322,7 @@ export default function Room() {
       if (!serverUrl)
         throw new Error("LiveKit server URL was not returned by the backend.");
       if (cleanedUp.current) return;
+      setPolicy(result.entitlement?.videoQuality);
       setToken(result.token);
       setLivekitUrl(serverUrl);
     } catch (e: any) {
@@ -306,11 +332,12 @@ export default function Room() {
         offerPass();
         return;
       }
-      Alert.alert("Could not join room", e.message);
+      if (e.code === "NOT_MEMBER" && room?.community) setNeedsGroup(true);
+      setRoomNotice(e.message);
     }
   };
   const handleConnected = async () => {
-    if (admissionStarted.current || sessionId || joined) return;
+    if (cleanedUp.current || admissionStarted.current || sessionId || joined) return;
     admissionStarted.current = true;
     try {
       const presence = await api.post<{
@@ -532,14 +559,13 @@ export default function Room() {
   const liveRoom = token && livekitUrl;
   if (liveRoom)
     return (
-      <View style={{ flex: 1, backgroundColor: "#071411" }}>
+      <View style={{ flex: 1, backgroundColor: "#12162E" }}>
+        <StatusBar style="light"/>
         <View
           style={{
-            position: "absolute",
-            zIndex: 3,
-            top: 12,
-            left: 14,
-            right: 14,
+            marginHorizontal: 14,
+            marginTop: top + 12,
+            marginBottom: 8,
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
@@ -547,6 +573,7 @@ export default function Room() {
         >
           <View
             style={{
+              flexShrink: 1,
               paddingHorizontal: 13,
               paddingVertical: 9,
               borderRadius: 20,
@@ -569,16 +596,18 @@ export default function Room() {
             }}
           >
             <Text style={{ color: "#fff", fontWeight: "700" }}>
-              {formatTime(elapsed)} ·{" "}
+              {joined ? formatTime(elapsed) : "Connecting…"}{" "}
               {remaining !== undefined
-                ? `${formatTime(remaining)} left`
-                : "Live"}
+                ? `· ${formatTime(remaining)} left`
+                : joined ? "· Live" : ""}
             </Text>
           </View>
         </View>
+        {nearlyExhausted && <Text accessibilityLiveRegion="polite" style={{color:c.heroAccent,textAlign:'center',marginBottom:8}}>Free time is running low · Plans available at the end</Text>}
         <LiveRoom
-          cameraLocked={timelapseRecording}
+          cameraLocked={!joined || timelapseRecording}
           ref={liveRoomRef}
+          policy={policy}
           token={token}
           url={livekitUrl}
           disconnectRequested={disconnectRequested}
@@ -628,10 +657,8 @@ export default function Room() {
         )}
         <View
           style={{
-            position: "absolute",
-            left: 12,
-            right: 12,
-            bottom: 14,
+            marginHorizontal: 12,
+            marginBottom: bottom + 12,
             padding: 10,
             borderRadius: 26,
             backgroundColor: "rgba(255,255,255,.96)",
@@ -642,7 +669,7 @@ export default function Room() {
           }}
         >
           <Pressable
-            disabled={timelapseRecording}
+            disabled={!joined || timelapseRecording}
             onPress={() =>
               Alert.alert(
                 "Video controls",
@@ -668,8 +695,8 @@ export default function Room() {
             }
             style={{ alignItems: "center", flex: 1, minWidth: 0 }}
           >
-            <Text style={{ fontSize: 22 }}>{cameraOn ? "📹" : "▣"}</Text>
-            <Text style={{ color: "#1f332a", fontSize: 11, fontWeight: "800" }}>
+            {cameraOn ? <Video color="#232849"/> : <VideoOff color="#232849"/>}
+            <Text style={{ color: "#232849", fontSize: 11, fontWeight: "800" }}>
               Video
             </Text>
           </Pressable>
@@ -682,10 +709,8 @@ export default function Room() {
             }}
             style={{ alignItems: "center", flex: 1, minWidth: 0 }}
           >
-            <Text style={{ fontSize: 22 }}>
-              {timelapseRecording ? "⏹" : "🎥"}
-            </Text>
-            <Text style={{ color: "#1f332a", fontSize: 11, fontWeight: "800" }}>
+            <Clapperboard color="#232849"/>
+            <Text style={{ color: "#232849", fontSize: 11, fontWeight: "800" }}>
               {timelapseRecording ? "Save" : "Timelapse"}
             </Text>
           </Pressable>
@@ -693,20 +718,9 @@ export default function Room() {
             onPress={() => setShowPersonalPomo(true)}
             style={{ alignItems: "center", flex: 1, minWidth: 0 }}
           >
-            <Text style={{ fontSize: 22 }}>
-              {pomoState === "focusing" ? "⏸" : "⏱"}
-            </Text>
-            <Text style={{ color: "#1f332a", fontSize: 11, fontWeight: "800" }}>
+            <Timer color="#232849"/>
+            <Text style={{ color: "#232849", fontSize: 11, fontWeight: "800" }}>
               {pomoState === "ready" ? "Pomodoro" : formatTime(personalSeconds)}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setShowPersonalPomo(true)}
-            style={{ alignItems: "center", flex: 1, minWidth: 0 }}
-          >
-            <Text style={{ fontSize: 22 }}>🍅</Text>
-            <Text style={{ color: "#1f332a", fontSize: 11, fontWeight: "800" }}>
-              Personal
             </Text>
           </Pressable>
           <Pressable
@@ -715,14 +729,14 @@ export default function Room() {
             onPress={() => setShowTools(true)}
             style={{ alignItems: "center", flex: 1 }}
           >
-            <Text style={{ fontSize: 22 }}>☷</Text>
-            <Text style={{ color: "#1f332a", fontSize: 11, fontWeight: "800" }}>Tools</Text>
+            <LayoutGrid color="#232849"/>
+            <Text style={{ color: "#232849", fontSize: 11, fontWeight: "800" }}>Tools</Text>
           </Pressable>
           <Pressable
             onPress={() => leave(true, undefined, true)}
             style={{ alignItems: "center", flex: 1, minWidth: 0 }}
           >
-            <Text style={{ fontSize: 22 }}>↪</Text>
+            <LogOut color="#c43b3b"/>
             <Text style={{ color: "#c43b3b", fontSize: 11, fontWeight: "800" }}>
               Leave
             </Text>
@@ -730,7 +744,7 @@ export default function Room() {
         </View>
         <Modal visible={showTools} transparent animationType={reduced ? "none" : "fade"} onRequestClose={() => setShowTools(false)}>
           <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#0008" }}>
-            <ScrollView style={{ maxHeight: "85%", backgroundColor: c.canvas, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: 16 }}>
+            <ScrollView style={{ maxHeight: "85%", backgroundColor: c.canvas, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: 16, paddingBottom: bottom+16 }}>
               <Button title="Close tools" variant="ghost" onPress={() => setShowTools(false)} />
               {nearlyExhausted && <Text style={{ color: c.danger }}>Free room time is running low.</Text>}
           <Card>
@@ -739,7 +753,7 @@ export default function Room() {
             </Text>
             <Text
               style={{
-                color: c.emeraldDark,
+                color: c.accentStrong,
                 fontSize: 32,
                 fontWeight: "800",
                 textAlign: "center",
@@ -887,7 +901,7 @@ export default function Room() {
               </View>
               <Text
                 style={{
-                  color: c.emeraldDark,
+                  color: c.accentStrong,
                   fontSize: 52,
                   fontWeight: "800",
                   textAlign: "center",
@@ -948,7 +962,7 @@ export default function Room() {
                   { color: c.muted, textAlign: "center", marginTop: 14 },
                 ]}
               >
-                Personal timer · your room study session remains server-tracked.
+                Only you can see this timer. Your study session continues during breaks.
               </Text>
             </View>
           </View>
@@ -957,28 +971,24 @@ export default function Room() {
     );
   return (
     <ScrollView style={{ backgroundColor: c.canvas }} contentContainerStyle={styles.content}>
-      <Button title="Back to rooms" variant="ghost" onPress={() => leave()} />
-      <Text style={[styles.title, { color: c.ink }]}>{room.name}</Text>
-      <Card style={{ marginTop: 24 }}>
-        <Text style={[styles.body, { color: c.muted }]}>{room.description || "Camera starts off. This is a silent study room."}</Text>
-        {roomNotice && <Text accessibilityRole="alert" style={{ color: c.danger, marginVertical: 12 }}>{roomNotice}</Text>}
-        <Button title={leaving ? "Saving session…" : "Join room"} onPress={join} loading={joining || leaving} disabled={joining || leaving} />
-        {exhausted && <Button title="Get a Focus Pass" variant="secondary" onPress={() => setShowPass(true)} />}
+      <View style={{alignSelf:"flex-start",marginTop:top}}>
+        <Button title="Rooms" icon={<ArrowLeft size={18} color={c.accent}/>} variant="ghost" onPress={() => leave()} />
+      </View>
+      <Card style={{backgroundColor:c.hero, marginTop:18,gap:14,padding:24}}>
+        <Text style={{color:c.heroAccent,fontWeight:"700"}}>{room.community?.name || "Silent study"}</Text>
+        <Text style={[styles.title, { color: c.heroInk }]}>{room.name}</Text>
+        {!!room.description && <Text style={[styles.body,{color:c.heroMuted}]}>{room.description}</Text>}
+        <Text style={{color:c.heroInk}}>{!room.isLive ? "Room ended" : room.participantCount ? room.participantCount+" studying now" : "Open · be the first to join"}</Text>
       </Card>
-      <Modal visible={showPass} transparent animationType={reduced ? "none" : "fade"} onRequestClose={() => setShowPass(false)}>
-        <View style={{ flex: 1, justifyContent: "center", padding: 20, backgroundColor: "rgba(0,0,0,.6)" }}>
-          <Card>
-            <Text accessibilityRole="header" style={[styles.section, { color: c.ink, marginTop: 0 }]}>Your free room time is up</Text>
-            <Text style={[styles.body, { color: c.muted, marginBottom: 12 }]}>Get a Focus Pass for unlimited live rooms for 24 hours.</Text>
-            <Button title="Buy Focus Pass" onPress={() => void buyPass()} disabled={buyingPass} loading={buyingPass} />
-            <Button title="See all plans" variant="secondary" disabled={buyingPass} onPress={() => {
-              setShowPass(false);
-              router.push("/pricing");
-            }} />
-            <Button title="Maybe later" variant="ghost" disabled={buyingPass} onPress={() => setShowPass(false)} />
-          </Card>
+      <Card style={{gap:16}}>
+        <View style={[styles.row,{gap:12}]}>
+          <VideoOff size={22} color={c.accent}/>
+          <Text style={[styles.body, { flex:1,color: c.muted }]}>Your camera starts off. Microphones stay muted for everyone.</Text>
         </View>
-      </Modal>
+        {roomNotice && <Text accessibilityRole="alert" style={{ color: c.danger }}>{roomNotice}</Text>}
+        {needsGroup && room.community && <Button title={"View "+room.community.name} variant="secondary" onPress={()=>router.push("/community/"+room.community!.slug)}/>}
+        {room.isLive && <Button title={leaving ? "Saving session…" : "Join room"} onPress={join} loading={joining || leaving} disabled={joining || leaving} />}
+      </Card>
     </ScrollView>
   );
 }

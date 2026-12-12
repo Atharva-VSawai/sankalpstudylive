@@ -18,9 +18,9 @@ export function Button({ title, onPress, variant = 'primary', icon, loading = fa
   const reduced = useReducedMotion();
   const [scale] = useState(() => new Animated.Value(1));
   const palette = {
-    primary: [c.emerald, c.onAction],
-    secondary: [c.mint, c.emeraldDark],
-    ghost: ['transparent', c.emeraldDark],
+    primary: [c.accent, c.onAction],
+    secondary: [c.tint, c.accentStrong],
+    ghost: ['transparent', c.accentStrong],
     danger: [c.danger, c.onDanger],
     hero: [c.heroAccent, c.hero],
   };
@@ -58,12 +58,13 @@ export function FadeIn({ children, delay = 0 }: PropsWithChildren<{ delay?: numb
       value.setValue(1);
       return;
     }
-    const entry = Animated.timing(value, { toValue: 1, delay, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true, isInteraction: false });
+    value.setValue(0);
+    const entry = Animated.timing(value, { toValue: 1, delay, duration: 400, easing: Easing.out(Easing.cubic), useNativeDriver: true, isInteraction: false });
     entry.start();
     return () => entry.stop();
   }, [delay, reduced, value]);
 
-  return <Animated.View style={{ opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>{children}</Animated.View>;
+  return <Animated.View style={{ opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }}>{children}</Animated.View>;
 }
 
 export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
@@ -73,15 +74,16 @@ export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<
 
 export function Field({ label, style, ...props }: TextInputProps & { label?: string }) {
   const c = useAppColors();
+  const [focused, setFocused] = useState(false);
   return <View style={styles.fieldWrap}>
     {label ? <Text style={[styles.label, { color: c.muted }]}>{label}</Text> : null}
-    <TextInput accessibilityLabel={label} placeholderTextColor={c.muted} {...props} style={[styles.input, { color: c.ink, borderColor: c.line, backgroundColor: c.surface }, style]} />
+    <TextInput accessibilityLabel={label} placeholderTextColor={c.muted} {...props} onFocus={event => { setFocused(true); props.onFocus?.(event); }} onBlur={event => { setFocused(false); props.onBlur?.(event); }} selectionColor={c.accent} style={[styles.input, { color: c.ink, borderColor: focused ? c.accent : c.line, backgroundColor: c.surface }, style]} />
   </View>;
 }
 
 export function Loading() {
   const c = useAppColors();
-  return <View style={[styles.center, { backgroundColor: c.canvas }]}><ActivityIndicator color={c.emerald} size="large" accessibilityLabel="Loading" /></View>;
+  return <View style={[styles.center, { backgroundColor: c.canvas }]}><ActivityIndicator color={c.accent} size="large" accessibilityLabel="Loading" /></View>;
 }
 
 export function Empty({ title, body }: { title: string; body: string }) {

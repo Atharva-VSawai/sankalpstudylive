@@ -1,5 +1,6 @@
 "use client"
 
+import { PAID_PLANS, PLANS, formatAccessDate, isPaidPlanActive, type PlanId } from "@/lib/pricing"
 import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api-client"
@@ -222,7 +223,11 @@ function UsersSection() {
                 <td className="p-2"><span className={cn("text-xs px-2 py-0.5 rounded-full", u.status === "active" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400" : "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400")}>{u.status}</span></td>
                 <td className="p-2 text-xs">{formatMinutes(u.totalMinutes)}</td>
                 <td className="p-2 text-xs">—</td>
-                <td className="p-2 text-xs">—</td>
+                <td className="p-2 text-xs">
+                  <button className="inline-flex items-center gap-1 hover:underline" onClick={() => navigate(`/admin/users/${u.id}`)}>
+                    <Gift className="size-4" />{PLANS[u.plan as PlanId]?.name ?? "Free"}
+                  </button>
+                </td>
                 <td className="p-2 text-xs">{timeAgo(u.createdAt)}</td>
                 <td className="p-2"><div className="flex gap-1">
                   {u.status === "active" ? <Button size="sm" variant="ghost" onClick={() => setBanTarget({ id: u.id, name: u.displayName ?? u.email, action: "suspend" })}><Ban className="size-3.5" /></Button>
@@ -254,6 +259,59 @@ function UsersSection() {
 }
 
 // ── User Detail Section ──
+function PassControls({ userId, email, subscription }: {
+  userId: string
+  email: string
+  subscription: { plan: PlanId; status: string; expiresAt: string | null; updatedAt: string } | null
+}) {
+  const { me } = useAuth()
+  const cache = useQueryClient()
+  const [plan, setPlan] = useState<PlanId>("focus_pass")
+  const [action, setAction] = useState<"grant_pass" | "revoke_pass" | null>(null)
+  const active = isPaidPlanActive(subscription)
+  const revoke = action === "revoke_pass"
+  const change = useMutation({
+    mutationFn: () => api.patch(`/admin/users/${userId}/pass`, { action, plan, version: subscription?.updatedAt ?? null }),
+    onSuccess: () => toast.success(revoke ? "Pass revoked" : "Pass granted and reward sent"),
+    onError: (error) => toast.error(error.message),
+    onSettled: async () => {
+      setAction(null)
+      await cache.invalidateQueries({ queryKey: ["admin"] })
+    },
+  })
+  if (me?.role !== "admin" || userId === me.id) return null
+  return <div className="space-y-3 border-t pt-3 mt-3">
+    <Label htmlFor="gift-plan">Gift a pass</Label>
+    <select id="gift-plan" className="w-full rounded-md border bg-background p-2" value={plan}
+      onChange={e => setPlan(e.target.value as PlanId)}>
+      {PAID_PLANS.map(id => <option key={id} value={id}>{PLANS[id].name} · {id === "focus_pass" ? "24 hours" : PLANS[id].durationMs / 86400000 + " days"}</option>)}
+    </select>
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" disabled={change.isPending} onClick={() => setAction("grant_pass")}><Gift />Grant pass</Button>
+      {active && <Button size="sm" variant="destructive" disabled={change.isPending} onClick={() => setAction("revoke_pass")}>Revoke pass</Button>}
+    </div>
+    <Dialog open={!!action} onOpenChange={open => { if (!open && !change.isPending) setAction(null) }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{revoke ? "Revoke pass" : `Grant ${PLANS[plan].name}`} for {email}?</DialogTitle>
+          <DialogDescription>
+            {revoke ? "Pass access ends immediately. The free allowance starts now." :
+              "Access starts now without a charge or automatic renewal. The recipient will see a reward popup."}
+            {active && !revoke && " This replaces the current pass and any remaining time."}
+            {" "}Existing Razorpay billing is unchanged. A future charge can restore monthly access.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" disabled={change.isPending} onClick={() => setAction(null)}>Cancel</Button>
+          <Button variant={revoke ? "destructive" : "default"} disabled={change.isPending} onClick={() => change.mutate()}>
+            {change.isPending ? "Saving…" : revoke ? "Revoke pass" : "Grant pass"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </div>
+}
+
 function UserDetailSection({ userId }: { userId: string }) {
   const { navigate } = useRouter()
   const { data, isLoading } = useQuery({ queryKey: ["admin", "user", userId], queryFn: () => api.get<any>(`/admin/users/${userId}`) })
@@ -278,7 +336,9 @@ function UserDetailSection({ userId }: { userId: string }) {
         <Card><CardHeader className="pb-2"><CardTitle className="text-base">Study</CardTitle></CardHeader><CardContent className="space-y-1 text-sm">
           <Row label="Sessions" value={data.study?.sessionsCount ?? 0} /><Row label="Total Minutes" value={formatMinutes(data.study?.totalMinutes ?? 0)} /><Row label="Streak" value={`${data.streak?.current ?? 0}d (longest ${data.streak?.longest ?? 0}d)`} /><Row label="Communities" value={data.communities?.length ?? 0} /><Row label="Friends" value={data.social?.friendsCount ?? 0} /><Row label="Reports Made" value={data.social?.reportsMade ?? 0} /><Row label="Reports Against" value={data.social?.reportsAgainst ?? 0} /><Row label="Badges" value={data.badges?.length ?? 0} /></CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-base">Subscription</CardTitle></CardHeader><CardContent className="space-y-1 text-sm">
-          {data.subscription ? <><Row label="Plan" value={data.subscription.plan} /><Row label="Status" value={data.subscription.status} /><Row label="Started" value={timeAgo(data.subscription.startedAt)} /><Row label="Expires" value={data.subscription.expiresAt ? new Date(data.subscription.expiresAt).toLocaleDateString("en-IN") : "—"} /></> : <p className="text-muted-foreground">No subscription (free)</p>}</CardContent></Card>
+          {data.subscription ? <><Row label="Plan" value={PLANS[data.subscription.plan as PlanId]?.name ?? data.subscription.plan} /><Row label="Status" value={data.subscription.status === "active" && data.subscription.expiresAt && !isPaidPlanActive(data.subscription) ? "expired" : data.subscription.status} /><Row label="Started" value={timeAgo(data.subscription.startedAt)} /><Row label="Expires" value={data.subscription.expiresAt ? formatAccessDate(data.subscription.expiresAt) : "—"} /></> : <p className="text-muted-foreground">No subscription (free)</p>}
+          <PassControls key={u.id + data.subscription?.updatedAt} userId={u.id} email={u.email} subscription={data.subscription} />
+        </CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-base">Recent Sessions</CardTitle></CardHeader><CardContent className="space-y-1 text-sm">
           {(data.study?.recentSessions ?? []).slice(0, 5).map((s: any) => <div key={s.id} className="flex justify-between"><span className="truncate">{s.roomName ?? "Solo"}</span><span className="text-muted-foreground">{formatMinutes(s.durationMin)}</span></div>)}
           {(!data.study?.recentSessions || data.study.recentSessions.length === 0) && <p className="text-muted-foreground">No sessions</p>}</CardContent></Card>

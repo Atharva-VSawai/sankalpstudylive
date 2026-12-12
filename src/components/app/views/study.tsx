@@ -187,7 +187,7 @@ export function StudyView() {
       <div className="w-full max-w-4xl fade-in">
         <div className="text-center mb-6">
           <h1 className="text-2xl font-bold">Solo study</h1>
-          <p className="text-muted-foreground">A focused Pomodoro. Time is tracked server-side.</p>
+          <p className="text-muted-foreground">Pick a task, set your pace and take regular breaks.</p>
         </div>
 
         {active.isError && (
@@ -202,35 +202,36 @@ export function StudyView() {
             {!otherSession.roomId && <Button variant="outline" size="sm" onClick={() => void stop(otherSession.id)} disabled={saving}>{saving ? "Saving…" : "Save active session"}</Button>}
           </div>
         )}
-        <Card className="overflow-hidden">
-          <CardContent className="p-6 md:p-10">
+        <Card className="overflow-hidden py-0">
+          <CardContent className="p-4 sm:p-6 md:p-8">
             {/* Mode toggle */}
             <div className="flex justify-center mb-6">
-              <div className="inline-flex rounded-full bg-muted p-1">
-                <button onClick={() => { setMode("focus"); setRemaining(focusMin * 60); setRunning(false) }} className={cn("px-4 py-1.5 rounded-full text-sm font-medium transition", mode === "focus" ? "bg-brand-emerald text-white" : "text-muted-foreground")}>
+              <div className="relative isolate grid grid-cols-2 rounded-full bg-muted p-1">
+                <span aria-hidden className={cn("absolute inset-y-1 left-1 -z-10 w-[calc(50%-0.25rem)] rounded-full shadow-sm motion-safe:transition-transform motion-safe:duration-300", mode === "focus" ? "bg-primary" : "translate-x-full bg-brand-saffron")} />
+                <button aria-pressed={mode === "focus"} onClick={() => { setMode("focus"); setRemaining(focusMin * 60); setRunning(false) }} className={cn("px-4 py-1.5 rounded-full text-sm font-medium transition", mode === "focus" ? "text-primary-foreground" : "text-muted-foreground")}>
                   <TimerIcon className="size-4 inline mr-1.5" /> Focus
                 </button>
-                <button onClick={() => { setMode("break"); setRemaining(breakMin * 60); setRunning(false) }} className={cn("px-4 py-1.5 rounded-full text-sm font-medium transition", mode === "break" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}>
+                <button aria-pressed={mode === "break"} onClick={() => { setMode("break"); setRemaining(breakMin * 60); setRunning(false) }} className={cn("px-4 py-1.5 rounded-full text-sm font-medium transition", mode === "break" ? "text-primary-foreground" : "text-muted-foreground")}>
                   <Coffee className="size-4 inline mr-1.5" /> Break
                 </button>
               </div>
             </div>
 
             {/* Timer ring */}
-            <div className="relative mx-auto size-64 md:size-72">
+            <div className="relative mx-auto aspect-square w-full max-w-56 sm:max-w-64 md:max-w-72 rounded-full bg-gradient-to-b from-secondary/50 to-card">
               <svg viewBox="0 0 200 200" className="size-full -rotate-90">
-                <circle cx="100" cy="100" r="88" fill="none" stroke="hsl(var(--muted))" strokeWidth="10" />
+                <circle cx="100" cy="100" r="88" fill="none" stroke="var(--muted)" strokeWidth="10" />
                 <circle
                   cx="100" cy="100" r="88" fill="none"
-                  stroke={mode === "focus" ? "var(--brand-emerald)" : "var(--accent)"}
+                  stroke={mode === "focus" ? "var(--primary)" : "var(--brand-saffron)"}
                   strokeWidth="10" strokeLinecap="round"
                   strokeDasharray={2 * Math.PI * 88}
                   strokeDashoffset={2 * Math.PI * 88 * (1 - pct / 100)}
-                  className="transition-all duration-500"
+                  className="motion-safe:transition-[stroke-dashoffset,stroke] duration-500"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <div className="text-6xl md:text-7xl font-bold font-mono tabular-nums">{mm}:{ss}</div>
+                <div className="text-[2.65rem] sm:text-6xl font-bold tracking-tight font-mono tabular-nums">{mm}:{ss}</div>
                 <div className="text-sm text-muted-foreground mt-1">{mode === "focus" ? "Focus" : "Break"} · Round {round}</div>
                 {running && <div className="text-xs text-brand-emerald mt-1 inline-flex items-center gap-1"><span className="size-1.5 rounded-full bg-brand-emerald animate-pulse" /> tracking</div>}
               </div>
@@ -239,7 +240,7 @@ export function StudyView() {
             {!sessionStartedAt && !otherSession && <div className="mx-auto mt-5 max-w-sm space-y-1.5"><label htmlFor="study-intention" className="text-sm font-medium">Private focus task <span className="font-normal text-muted-foreground">(optional)</span></label><Input id="study-intention" maxLength={280} placeholder="What will you work on?" value={intention} onChange={(event) => setIntention(event.target.value)} /></div>}
             {sessionStartedAt && intention && <p className="mx-auto mt-4 max-w-sm break-words text-center text-sm">{intention}</p>}
             {/* Controls */}
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <div className="mt-6 flex flex-wrap justify-center gap-3 max-sm:gap-1.5 max-sm:[&>button]:px-2 max-sm:[&>button]:gap-1 max-sm:[&>button]:text-xs max-sm:[&>button>svg]:size-4">
               {!running ? (
                 <Button size="lg" className="h-12 px-8 bg-brand-emerald hover:opacity-90" disabled={active.isPending || active.isError || Boolean(otherSession) || saving} onClick={start}><Play className="size-5" /> {sessionStartedAt ? "Resume" : "Start"}</Button>
               ) : (
@@ -250,7 +251,7 @@ export function StudyView() {
             </div>
 
             {/* Presets */}
-            <div className="mt-8 grid grid-cols-3 gap-2">
+            <div className="mt-6 grid grid-cols-3 gap-2">
               {[[15, 3], [25, 5], [50, 10]].map(([f, b]) => (
                 <button key={f} onClick={() => { setFocusMin(f); setBreakMin(b); setRemaining(f * 60); setRunning(false); setMode("focus") }} className={cn("rounded-lg border p-2 text-center transition", focusMin === f ? "border-primary bg-primary/5" : "hover:bg-accent")}>
                   <div className="text-sm font-semibold">{f}/{b}</div>

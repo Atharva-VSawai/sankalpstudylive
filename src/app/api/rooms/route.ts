@@ -1,3 +1,5 @@
+import { guestRooms } from "@/lib/guest-preview"
+import { LIVE_ROOM_HEARTBEAT_TIMEOUT_MS } from "@/lib/entitlement"
 import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
@@ -9,6 +11,26 @@ import { communityOrderIndex } from "@/lib/community-order"
 // GET /api/rooms — discover live + listed rooms
 export async function GET(req: NextRequest) {
   const url = new URL(req.url)
+  if (url.searchParams.get("guest") === "true") {
+    const rooms = await db.room.findMany({
+      where: guestRooms,
+      select: { id: true, name: true, community: { select: { slug: true, name: true, color: true, examGoal: true } } },
+      orderBy: { name: "asc" },
+    })
+    // One allowance per user, updated only after admission. Token requests
+    // and disconnected or stale sessions do not inflate the student count.
+    const counts = await db.freeRoomAllowance.groupBy({
+      by: ["activeRoomId"],
+      where: {
+        activeRoomId: { in: rooms.map(r => r.id) }, activeSessionId: { not: null },
+        lastHeartbeatAt: { gt: new Date(Date.now() - LIVE_ROOM_HEARTBEAT_TIMEOUT_MS) },
+      },
+      _count: { _all: true },
+    })
+    const studying = new Map(counts.map(c => [c.activeRoomId, c._count._all]))
+    return ok({ rooms: rooms.map(room => ({ ...room, participantCount: studying.get(room.id) ?? 0 }))
+      .sort((a, b) => communityOrderIndex(a.community?.slug) - communityOrderIndex(b.community?.slug)) })
+  }
   const communityId = url.searchParams.get("communityId")
   const onlyLive = url.searchParams.get("live") === "true"
   const q = url.searchParams.get("q")?.toLowerCase()

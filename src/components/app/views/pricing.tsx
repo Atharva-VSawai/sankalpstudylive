@@ -142,7 +142,7 @@ export function PricingView() {
           name: me?.profile?.displayName,
           email: me?.email,
         },
-        theme: { color: "#10b981" },
+        theme: { color: "#5145be" },
         handler: async (response: any) => {
           // 4. Send Razorpay response to backend for verification
           try {
@@ -212,7 +212,7 @@ export function PricingView() {
           name: me?.profile?.displayName,
           email: me?.email,
         },
-        theme: { color: "#10b981" },
+        theme: { color: "#5145be" },
         handler: async () => {
           // Subscription checkout — the webhook will activate the subscription
           toast.success("Subscription initiated! Your plan will activate once payment is confirmed.")
@@ -259,7 +259,7 @@ export function PricingView() {
           Start with 30 free minutes across all live rooms per 24-hour window. Paid plans provide unlimited room time while active.
         </p>
         {hasPaidAccess && subData?.planExpiresAt && (
-          <div className="mt-4 inline-flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2 text-sm">
+          <div className="mt-4 inline-flex flex-wrap items-center gap-2 rounded-lg bg-secondary px-4 py-2 text-sm">
             <Crown className="size-4 text-brand-emerald" />
             <span className="font-medium">{subData?.planName}</span>
             <span className="text-muted-foreground">active until {formatAccessDate(subData.planExpiresAt)}</span>
@@ -274,11 +274,11 @@ export function PricingView() {
         )}
       </div>
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div className="pricing-grid grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
         {PLANS.map((plan) => {
           const isCurrent = currentPlan === plan.id
           return (
-            <Card key={plan.id} className={`relative flex flex-col ${plan.highlight ? "border-primary ring-2 ring-primary/20 shadow-lg" : ""}`}>
+            <Card key={plan.id} className={`relative py-2 flex flex-col ${plan.highlight ? "border-primary ring-2 ring-primary/20 shadow-lg" : ""}`}>
               {plan.highlight && (
                 <span className="absolute -top-3 left-1/2 -translate-x-1/2 text-xs font-semibold bg-brand-gradient text-white px-3 py-1 rounded-full whitespace-nowrap">
                   Most popular

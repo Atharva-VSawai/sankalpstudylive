@@ -29,11 +29,12 @@ export default function Timelapses() {
   return <ScrollView style={{ backgroundColor: c.canvas }} contentContainerStyle={styles.content}>
     <Button title="Back" variant="ghost" onPress={() => router.back()} />
     <Text style={[styles.title, { color: c.ink }]}>Private recordings</Text>
+    <Text style={[styles.body,{color:c.muted,marginVertical:14}]}>Only you can play these clips. Record a timelapse from the controls in a live room.</Text>
     {records.isError && <Button title="Retry recordings" onPress={() => void records.refetch()} />}
     {!records.isError && !items.length && <Empty title="No recordings yet" body="Record a private clip in a live study room." />}
     {items.map((recording) => <Card key={recording.id}>
       <Text style={{ color: c.ink }}>{new Date(recording.createdAt).toLocaleString()}</Text>
-      <Text style={{ color: c.muted }}>{recording.status}</Text>
+      <Text style={[styles.body,{marginTop:6,color:recording.status==='FAILED'?c.danger:c.muted}]}>{recording.status==='FAILED'?'This clip could not be saved. Start a new recording in your next session.':recording.status==='READY'?'Ready to watch':'Processing your clip…'}</Text>
       {recording.status === 'READY' && <Button title="Open recording" disabled={playback.isPending} onPress={() => playback.mutate(recording.id)} />}
     </Card>)}
     {records.hasNextPage && <Button title="Load more" loading={records.isFetchingNextPage} onPress={() => void records.fetchNextPage()} />}

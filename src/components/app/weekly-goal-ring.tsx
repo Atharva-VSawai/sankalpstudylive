@@ -45,7 +45,7 @@ export function WeeklyGoalRing() {
           {/* Ring */}
           <div className="relative shrink-0">
             <svg width="110" height="110" viewBox="0 0 110 110" className="-rotate-90">
-              <circle cx="55" cy="55" r={radius} fill="none" stroke="hsl(var(--muted))" strokeWidth="9" />
+              <circle cx="55" cy="55" r={radius} fill="none" stroke="var(--muted)" strokeWidth="9" />
               <circle
                 cx="55"
                 cy="55"

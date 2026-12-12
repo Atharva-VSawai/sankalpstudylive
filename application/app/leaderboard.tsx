@@ -7,7 +7,7 @@ import { useAppColors } from '../lib/theme';
 import { Button, Card, Empty, Loading, styles } from '../components/ui';
 import type { Community } from '../lib/types';
 
-type Rank = { userId: string; rank: number; displayName: string; minutes: number; level: number };
+type Rank = { username?:string; userId: string; rank: number; displayName: string; minutes: number; level: number };
 const periods = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['alltime', 'All time']] as const;
 type Period = (typeof periods)[number][0];
 type Scope = 'global' | 'friends' | 'community';
@@ -43,6 +43,7 @@ export default function Leaderboard() {
     {query.data?.rows.map((row) => <Card key={row.userId}>
       <Text style={[styles.section, { color: c.ink, marginTop: 0 }]}>#{row.rank}  {row.displayName}</Text>
       <Text style={[styles.body, { color: c.muted }]}>{row.minutes} minutes · Level {row.level}</Text>
+      {!!row.username && <Button title={'@'+row.username} variant="ghost" onPress={()=>router.push({pathname:'/learner',params:{username:row.username}})}/>}
     </Card>)}
   </ScrollView>;
 }

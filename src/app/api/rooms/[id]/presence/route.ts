@@ -11,6 +11,7 @@ import { beginLiveRoomSession, canJoinLiveRoom, entitlementToResponse, FreeAllow
 
 // GET /api/rooms/[id]/presence
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getAuth(req))) return unauthorized()
   const { id } = await params
   reapStale(id)
   return ok({ participants: listParticipants(id) })

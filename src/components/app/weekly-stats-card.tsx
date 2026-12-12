@@ -67,12 +67,12 @@ export function WeeklyStatsCard() {
             <BarChart data={chartData} barCategoryGap="20%">
               <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={10} />
               <YAxis hide />
-              <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} contentStyle={{ borderRadius: 12, border: "1px solid hsl(var(--border))", fontSize: 12 }} formatter={(v: any) => [`${v} min`, "Studied"]} />
+              <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} contentStyle={{ borderRadius: 12, border: "1px solid var(--border)", background: "var(--card)", color: "var(--foreground)", fontSize: 12 }} formatter={(v: any) => [`${v} min`, "Studied"]} />
               <Bar dataKey="minutes" radius={[4, 4, 0, 0]} maxBarSize={28}>
                 {chartData.map((d, i) => (
                   <Cell
                     key={i}
-                    fill={d.minutes === 0 ? "hsl(var(--muted-foreground) / 0.25)" : d.isBest ? "var(--brand-saffron)" : "var(--brand-emerald)"}
+                    fill={d.minutes === 0 ? "color-mix(in srgb, var(--muted-foreground) 25%, transparent)" : d.isBest ? "var(--brand-saffron)" : "var(--brand-emerald)"}
                   />
                 ))}
               </Bar>

@@ -54,8 +54,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: [
     // brand-emerald (light) and brand-saffron (dark) match the CSS vars
-    { media: "(prefers-color-scheme: light)", color: "#0e8a5b" },
-    { media: "(prefers-color-scheme: dark)", color: "#e0a02a" },
+    { media: "(prefers-color-scheme: light)", color: "#5145be" },
+    { media: "(prefers-color-scheme: dark)", color: "#111220" },
   ],
 };
 

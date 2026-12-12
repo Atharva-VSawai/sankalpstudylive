@@ -37,7 +37,10 @@ export default function CommunityDetail() {
       </Card>)}
       <Text style={[styles.section, { color: c.ink }]}>Scheduled sessions</Text>
       {schedule.isLoading && <Text style={{ color: c.muted }}>Loading scheduled sessions…</Text>}
-      {schedule.isError && <Button title="Retry scheduled sessions" onPress={() => void schedule.refetch()} />}
+      {schedule.isError && <Card style={{gap:12}}>
+        <Text style={[styles.body,{color:c.muted}]}>The schedule is temporarily unavailable. You can still browse rooms above.</Text>
+        <Button variant="secondary" title="Retry schedule" loading={schedule.isFetching} onPress={() => void schedule.refetch()} />
+      </Card>}
       {schedule.data?.sessions.length === 0 && <Empty title="No scheduled sessions" body="Upcoming study sessions will appear here." />}
       {schedule.data?.sessions.map((session) => <Card key={session.id}>
         <Text style={{ color: c.ink }}>{session.title}</Text>

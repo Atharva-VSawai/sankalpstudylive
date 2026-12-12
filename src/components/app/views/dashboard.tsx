@@ -59,11 +59,11 @@ export function DashboardView() {
   }))
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 pb-24 md:pb-8 space-y-6">
+    <div className="dashboard mx-auto w-full min-w-0 max-w-7xl px-4 py-6 pb-24 md:pb-8 space-y-6">
       {/* Greeting */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="hero-glow rounded-3xl border p-5 lg:p-7 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Hi, {p?.displayName?.split(" ")[0]} 👋</h1>
+          <h1 className="text-2xl lg:text-3xl font-bold">Hi, {p?.displayName?.split(" ")[0]} 👋</h1>
           <p className="text-muted-foreground">{greeting()} — {p?.examGoal ? `preparing for ${p.examGoal}` : "let's study"}.</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -75,7 +75,7 @@ export function DashboardView() {
       {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard icon={<Flame className="size-5 text-orange-500" />} label="Current streak" value={`${streak?.current ?? 0}`} sub={`Longest: ${streak?.longest ?? 0}d`} tint="bg-orange-50 dark:bg-orange-950/30" />
-        <StatCard icon={<Sparkles className="size-5 text-brand-emerald" />} label="Level" value={`${p?.level ?? 1}`} sub={`${(p?.totalXp ?? 0).toLocaleString()} XP`} tint="bg-emerald-50 dark:bg-emerald-950/30" />
+        <StatCard icon={<Sparkles className="size-5 text-brand-emerald" />} label="Level" value={`${p?.level ?? 1}`} sub={`${(p?.totalXp ?? 0).toLocaleString()} XP`} tint="bg-secondary" />
         <StatCard icon={<Clock className="size-5 text-sky-600" />} label="Total studied" value={formatMinutes(p?.totalMinutes ?? 0)} sub="All time" tint="bg-sky-50 dark:bg-sky-950/30" />
         <StatCard icon={<Award className="size-5 text-amber-500" />} label="Badges" value={badgesQuery.isPending ? "…" : badgesQuery.isError ? "—" : `${earnedBadges.length}`} sub={badgesQuery.isPending ? "Loading" : badgesQuery.isError ? "Unavailable" : `${badges?.badges.length ?? 0} available`} tint="bg-amber-50 dark:bg-amber-950/30" />
       </div>
@@ -111,10 +111,10 @@ export function DashboardView() {
                     <BarChart data={weekData}>
                       <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={11} />
                       <YAxis hide />
-                      <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} contentStyle={{ borderRadius: 12, border: "1px solid hsl(var(--border))", fontSize: 12 }} formatter={(v: any) => [`${v} min`, "Studied"]} />
+                      <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} contentStyle={{ borderRadius: 12, border: "1px solid var(--border)", background: "var(--card)", color: "var(--foreground)", fontSize: 12 }} formatter={(v: any) => [`${v} min`, "Studied"]} />
                       <Bar dataKey="minutes" radius={[6, 6, 0, 0]} maxBarSize={36}>
                         {weekData.map((d, i) => (
-                          <Cell key={i} fill={d.minutes >= d.target ? "var(--brand-emerald)" : "hsl(var(--muted-foreground) / 0.5)"} />
+                          <Cell key={i} fill={d.minutes >= d.target ? "var(--brand-emerald)" : "color-mix(in srgb, var(--primary) 32%, transparent)"} />
                         ))}
                       </Bar>
                     </BarChart>
@@ -251,8 +251,8 @@ export function DashboardView() {
 
 function StatCard({ icon, label, value, sub, tint }: { icon: React.ReactNode; label: string; value: string; sub: string; tint: string }) {
   return (
-    <Card className="min-w-0"><CardContent className="p-3 sm:p-4">
-      <div className="flex items-center gap-2 sm:gap-3">
+    <Card className="min-w-0 py-0"><CardContent className="p-3 sm:p-5">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <span className={`size-8 shrink-0 rounded-xl flex items-center justify-center sm:size-10 ${tint}`}>{icon}</span>
         <div className="min-w-0">
           <div className="text-xs text-muted-foreground">{label}</div>

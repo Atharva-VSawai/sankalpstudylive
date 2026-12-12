@@ -21,7 +21,7 @@ export default function TabsLayout() {
     headerShown: false,
     animation: reduced ? 'none' : 'fade',
     sceneStyle: { backgroundColor: c.canvas },
-    tabBarActiveTintColor: c.emeraldDark,
+    tabBarActiveTintColor: c.accentStrong,
     tabBarInactiveTintColor: c.muted,
     tabBarStyle: { height: 61 + bottom, paddingBottom: bottom + 3, backgroundColor: c.surface, borderTopColor: c.line },
     tabBarLabelStyle: nav.label,
@@ -30,7 +30,7 @@ export default function TabsLayout() {
     {tabs.map(({ name, title, Icon }) => <Tabs.Screen key={name} name={name} options={{
       title,
       tabBarAccessibilityLabel: name === 'communities' ? 'Communities' : title,
-      tabBarIcon: ({ color, focused }) => <TabIcon Icon={Icon} color={color} background={focused ? c.mint : 'transparent'} />,
+      tabBarIcon: ({ color, focused }) => <TabIcon Icon={Icon} color={color} background={focused ? c.tint : 'transparent'} />,
     }} />)}
   </Tabs>;
 }

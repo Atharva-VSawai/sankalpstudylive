@@ -67,7 +67,7 @@ export function RoomsView() {
           <Button className="mt-4" onClick={() => setShowCreate(true)}><Plus className="size-4" /> Host a room</Button>
         </CardContent></Card>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="room-grid grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {rooms.map((r: any) => {
             const community = r.community
             const needsMembership = Boolean(r.requiresMembership && community && memberships.isSuccess && !joined.has(community.slug))

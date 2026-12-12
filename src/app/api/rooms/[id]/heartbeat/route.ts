@@ -1,3 +1,5 @@
+import { after } from "next/server"
+import { sweepGuests } from "@/lib/livekit-admin"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, unauthorized, notFound, forbidden, getAuth } from "@/lib/api"
@@ -26,7 +28,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const body = await req.json().catch(() => ({}))
 
   // Confirm the room exists (lightweight check).
-  const room = await db.room.findUnique({ where: { id }, select: { id: true } })
+  const room = await db.room.findUnique({ where: { id }, select: { id: true, livekitRoom: true, isDefaultRoom: true } })
   if (!room) return notFound("Room not found")
 
   const allowance = await db.freeRoomAllowance.findUnique({ where: { userId: ctx.userId } })
@@ -77,6 +79,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     })
   }
 
+  if (room.isDefaultRoom) after(() => sweepGuests(room.livekitRoom).catch(() => console.warn("Guest expiry check unavailable")))
   heartbeat(id, ctx.userId)
   await db.roomMember.updateMany({
     where: { roomId: id, userId: ctx.userId, leftAt: null, lastSeenAt: { lt: requestedAt } },

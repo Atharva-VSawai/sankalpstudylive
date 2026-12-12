@@ -3,7 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Hourglass, Play, Square, Timer } from 'lucide-react-native';
 import { Button, Card, FadeIn, Field, styles } from '../../components/ui';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { useAppColors } from '../../lib/theme';
@@ -20,12 +20,36 @@ export default function Study() {
   const [config, setConfig] = useState<Pomodoro>(defaults); const [draft, setDraft] = useState<Pomodoro>(defaults); const [saving, setSaving] = useState(false);
   useEffect(() => { api.get<{ config: Pomodoro }>('/pomodoro/settings').then(r => { setConfig(r.config); setDraft(r.config); }).catch(() => undefined); }, []);
   useEffect(() => { if (!running) return; const tick = () => { const at = startedAtRef.current; if (at) setSeconds(Math.max(0, Math.floor((Date.now() - at) / 1000))); }; tick(); const id = setInterval(tick, 1000); return () => clearInterval(id); }, [running]);
+  const [checking,setChecking]=useState(true);
+  const [activeRoom,setActiveRoom]=useState<string>();
+  useFocusEffect(React.useCallback(()=>{
+    let current=true;
+    setChecking(true);
+    api.get<{session:{id:string;startedAt:string;roomId:string|null}|null}>('/study/sessions',{active:true}).then(({session})=>{
+      if(!current||busy.current)return;
+      setActiveRoom(session?.roomId??undefined);
+      if(!session || session.roomId){
+        sessionIdRef.current=null;
+        startedAtRef.current=null;
+        setRunning(false);
+        setSeconds(0);
+      }else{
+        if(session.id!==sessionIdRef.current)setMode('focus');
+        sessionIdRef.current=session.id;
+        startedAtRef.current=Date.parse(session.startedAt);
+        setSeconds(Math.max(0,Math.floor((Date.now()-startedAtRef.current)/1000)));
+        setRunning(true);
+      }
+    }).catch(()=>{if(current) Alert.alert('Session unavailable','Check your connection and reopen Study to sync.');})
+      .finally(()=>{if(current)setChecking(false);});
+    return ()=>{current=false;};
+  },[]));
   const start = async () => {
     if (busy.current || sessionIdRef.current) return;
     busy.current = true;
     setStarting(true);
     try {
-      const result = await api.post<{ sessionId: string; startedAt: string }>('/study/sessions', { mode });
+      const result = await api.post<{ sessionId: string; startedAt: string }>('/study/sessions', { mode, preventOverlap:true });
       sessionIdRef.current = result.sessionId;
       startedAtRef.current = Date.parse(result.startedAt);
       setSeconds(0);
@@ -76,11 +100,11 @@ export default function Study() {
     <FadeIn>
       <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>Study timer</Text>
       <Text style={[styles.subtitle, { color: c.muted, marginTop: 4 }]}>Choose an open timer or a timed focus block.</Text>
-      <View style={[study.selector, { backgroundColor: c.mint }]}>
+      <View style={[study.selector, { backgroundColor: c.tint }]}>
         {(['focus', 'pomodoro'] as const).map((option) => {
           const selected = mode === option;
           const Icon = option === 'focus' ? Timer : Hourglass;
-          const color = selected ? c.emeraldDark : c.muted;
+          const color = selected ? c.accentStrong : c.muted;
           return <Pressable
             key={option}
             accessibilityRole="button"
@@ -95,6 +119,7 @@ export default function Study() {
         })}
       </View>
     </FadeIn>
+    {activeRoom && <Button title="View active study room" onPress={()=>router.push('/room/'+activeRoom)} />}
     <FadeIn delay={60}>
       <View style={[study.timer, { backgroundColor: c.hero }]}>
         <View style={[study.clockFace, { borderColor: running ? c.heroAccent : c.heroLine }]}>
@@ -105,12 +130,12 @@ export default function Study() {
         <FadeIn key={status}>
           <Text accessibilityLiveRegion="polite" style={[study.status, { color: running ? c.heroAccent : c.heroMuted }]}>{status}</Text>
         </FadeIn>
-        <Button title={running ? 'Finish session' : 'Start focus'} variant="hero" icon={running ? <Square size={16} color={c.hero} /> : <Play size={16} color={c.hero} />} onPress={running ? stop : start} loading={starting || stopping} />
+        <Button title={running ? 'Finish session' : 'Start focus'} variant="hero" icon={running ? <Square size={16} color={c.hero} /> : <Play size={16} color={c.hero} />} onPress={running ? stop : start} disabled={checking||!!activeRoom} loading={starting || stopping} />
       </View>
     </FadeIn>
     <Text accessibilityRole="header" style={[styles.section, { color: c.ink }]}>Session reflection</Text>
     <Field label="Notes (optional)" value={note} onChangeText={setNote} multiline placeholder="What did you work on?" />
-    <Text accessibilityRole="header" style={[styles.section, { color: c.ink }]}>Pomodoro settings</Text><Card><Text style={[styles.body, { color: c.muted, marginBottom: 12 }]}>Focus {config.focusMin}m · break {config.breakMin}m · long break {config.longBreakMin}m · {config.rounds} rounds</Text><Field label="Focus minutes" value={String(draft.focusMin)} onChangeText={(v: string) => setDraft({ ...draft, focusMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Break minutes" value={String(draft.breakMin)} onChangeText={(v: string) => setDraft({ ...draft, breakMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Long break minutes" value={String(draft.longBreakMin)} onChangeText={(v: string) => setDraft({ ...draft, longBreakMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Rounds" value={String(draft.rounds)} onChangeText={(v: string) => setDraft({ ...draft, rounds: Number(v) || 0 })} keyboardType="number-pad" /><Button title="Save Pomodoro settings" variant="secondary" onPress={savePomodoro} loading={saving} /></Card>
+    {mode==="pomodoro" && !running && <><Text accessibilityRole="header" style={[styles.section, { color: c.ink }]}>Pomodoro settings</Text><Card><Text style={[styles.body, { color: c.muted, marginBottom: 12 }]}>Focus {config.focusMin}m · break {config.breakMin}m · long break {config.longBreakMin}m · {config.rounds} rounds</Text><Field label="Focus minutes" value={String(draft.focusMin)} onChangeText={(v: string) => setDraft({ ...draft, focusMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Break minutes" value={String(draft.breakMin)} onChangeText={(v: string) => setDraft({ ...draft, breakMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Long break minutes" value={String(draft.longBreakMin)} onChangeText={(v: string) => setDraft({ ...draft, longBreakMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Rounds" value={String(draft.rounds)} onChangeText={(v: string) => setDraft({ ...draft, rounds: Number(v) || 0 })} keyboardType="number-pad" /><Button title="Save Pomodoro settings" variant="secondary" onPress={savePomodoro} loading={saving} /></Card></>}
   </ScrollView>;
 }
 

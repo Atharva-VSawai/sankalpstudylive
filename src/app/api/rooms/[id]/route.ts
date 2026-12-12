@@ -9,6 +9,7 @@ import { closeLiveKitRoom } from "@/lib/livekit-admin"
 
 // GET /api/rooms/[id]
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getAuth(req))) return unauthorized()
   const { id } = await params
   const room = await db.room.findUnique({
     where: { id },

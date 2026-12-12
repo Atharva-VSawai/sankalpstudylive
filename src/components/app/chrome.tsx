@@ -150,14 +150,14 @@ export function AppSidebar() {
   const item = (to: string, label: string, icon: React.ReactNode) => {
     const active = path === to || path.startsWith(to + "/")
     return (
-      <Link to={to} className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"}`}>
+      <Link to={to} aria-current={active ? "page" : undefined} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${active ? "bg-secondary text-secondary-foreground font-semibold" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"}`}>
         {icon}
         <span>{label}</span>
       </Link>
     )
   }
   return (
-    <aside className="hidden md:flex w-60 shrink-0 flex-col gap-1 p-3 border-r sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto scroll-thin">
+    <aside className="hidden md:flex bg-sidebar w-52 lg:w-60 shrink-0 flex-col gap-1 p-3 border-r sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto scroll-thin">
       {item("/dashboard", "Dashboard", <LayoutDashboard className="size-4" />)}
       {item("/study", "Solo study", <BookOpen className="size-4" />)}
       {item("/journal", "Study journal", <NotebookPen className="size-4" />)}
@@ -202,7 +202,7 @@ export function MobileNav() {
           const active = path === it.to || path.startsWith(it.to + "/")
           return (
             <button key={it.to} aria-current={active ? "page" : undefined} onClick={() => navigate(it.to)} className={`flex flex-col items-center justify-center gap-0.5 text-[11px] ${active ? "text-brand-emerald" : "text-muted-foreground"}`}>
-              {it.icon}
+              <span className={`rounded-full px-3 py-1 transition-colors ${active ? "bg-secondary" : ""}`}>{it.icon}</span>
               <span>{it.label}</span>
             </button>
           )

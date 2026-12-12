@@ -1,3 +1,5 @@
+import { guestCookie, guestRooms, previewWindow, viewerToken } from "@/lib/guest-preview"
+import { scheduleGuestRemoval } from "@/lib/livekit-admin"
 import { publicDisplayName } from "@/lib/public-display-name"
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
@@ -22,6 +24,26 @@ import { isGeneralStudyRoom, isUnassignedNonGeneralRoom } from "@/lib/room-acces
 // authoritative gate; the frontend cannot bypass it by manipulating state.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await getAuth(req)
+  if (req.nextUrl.searchParams.get("guest") === "true") {
+    if (ctx) return forbidden("Please open the signed-in room.")
+    if (!rateLimit(req, { limit: 20, windowMs: 60000, key: "guest-token" }).ok)
+      return badRequest("Too many requests. Please wait.", "RATE_LIMITED")
+    const { id } = await params
+    const room = await db.room.findFirst({ where: { ...guestRooms, id }, select: { livekitRoom: true, name: true } })
+    if (!room) return notFound("Guest viewing is unavailable for this room.")
+    const { LIVEKIT_URL: serverUrl, LIVEKIT_API_KEY: key, LIVEKIT_API_SECRET: secret } = process.env
+    if (!serverUrl || !key || !secret) return badRequest("Video is unavailable.", "LIVEKIT_NOT_CONFIGURED")
+    const pass = previewWindow(req.cookies.get(guestCookie)?.value, secret, Date.now())
+    const viewer = pass && await viewerToken(key, secret, room.livekitRoom, pass.end)
+    if (!pass || !viewer) return forbidden("Your 10-minute preview has ended. Sign in to continue.", "GUEST_EXPIRED")
+    scheduleGuestRemoval(room.livekitRoom, viewer.identity, pass.end)
+    const response = ok({ token: viewer.token, serverUrl, name: room.name, remainingMs: pass.end - Date.now() })
+    response.cookies.set(guestCookie, pass.value, {
+      httpOnly: true, sameSite: "lax", secure: req.nextUrl.protocol === "https:", path: "/", maxAge: 365 * 86400,
+    })
+    response.headers.set("Cache-Control", "private, no-store")
+    return response
+  }
   if (!ctx) return unauthorized()
 
   // Rate limit: 20 token requests per minute. Token requests do NOT reset or

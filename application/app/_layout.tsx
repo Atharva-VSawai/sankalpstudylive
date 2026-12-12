@@ -1,5 +1,8 @@
+import { PassReward } from '../components/PassReward';
 import { MotionProvider, useReducedMotion } from '../lib/motion';
-import { Stack } from 'expo-router';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Stack, usePathname } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from '../lib/auth';
@@ -11,6 +14,8 @@ registerGlobals();
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } });
 function Navigation() {
   const c = useAppColors();
+  const { top } = useSafeAreaInsets();
+  const inRoom = usePathname().startsWith('/room/');
   const reduced = useReducedMotion();
   const { me, loading } = useAuth();
   if (loading) return <Loading />;
@@ -33,9 +38,12 @@ function Navigation() {
         <Stack.Screen name="leaderboard" />
         <Stack.Screen name="journal" />
         <Stack.Screen name="friends" />
+        <Stack.Screen name="learner" />
         <Stack.Screen name="timelapses" />
       </Stack.Protected>
     </Stack>
+    {!inRoom && <View pointerEvents="none" style={{position:'absolute',top:0,left:0,right:0,height:top,backgroundColor:c.canvas}}/>}
+    {me && <PassReward key={me.id} userId={me.id} />}
   </>;
 }
 

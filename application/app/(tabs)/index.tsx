@@ -1,16 +1,19 @@
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Dawn } from '../../components/Dawn';
+import { Week } from '../../components/Week';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { ArrowRight, Award, BookOpen, Clock3, Flame, Layers3, Users, type LucideIcon } from 'lucide-react-native';
+import { Bell, Award, Pencil, Clock3, Flame, Layers3, Users, type LucideIcon } from 'lucide-react-native';
 import { GoalProgress } from '../../components/GoalProgress';
-import { Button, Card, Empty, FadeIn, Loading, styles } from '../../components/ui';
+import { Button, Field, Card, Empty, FadeIn, Loading, styles } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useAppColors } from '../../lib/theme';
 import type { Room } from '../../lib/types';
 
-type Goal = { targetMin: number; achievedMin: number; completed: boolean };
+type Goal = { date:string; targetMin: number; achievedMin: number; completed: boolean };
 type RecentSession = { id: string; durationMin?: number; xpEarned?: number; room?: { name: string } | null };
 type Leader = { userId: string; rank: number; displayName: string; minutes: number };
 
@@ -19,7 +22,7 @@ export default function Dashboard() {
   const { top } = useSafeAreaInsets();
   const { me } = useAuth();
   const goal = useQuery({ queryKey: ['goal'], queryFn: () => api.get<Goal>('/study/goals/today') });
-  const streak = useQuery({ queryKey: ['streak'], queryFn: () => api.get<{ current: number }>('/study/streak') });
+  const streak = useQuery({ queryKey: ['streak'], queryFn: () => api.get<{ current: number; freezesAvailable:number; lastFreezeDate?:string }>('/study/streak') });
   const rooms = useQuery({ queryKey: ['rooms'], queryFn: () => api.get<{ rooms: Room[] }>('/rooms', { live: true, limit: 4 }) });
   const badges = useQuery({ queryKey: ['dashboard-badges'], queryFn: () => api.get<{ badges: { earned: boolean }[] }>('/study/badges') });
   const sessions = useQuery({ queryKey: ['dashboard-sessions'], queryFn: () => api.get<{ sessions: RecentSession[] }>('/study/sessions') });
@@ -30,40 +33,61 @@ export default function Dashboard() {
   const streakDays = streak.data?.current ?? me?.streak?.current ?? 0;
   const firstName = me?.profile.displayName?.trim().split(/\s+/)[0] || 'Learner';
 
-  return <ScrollView style={{ backgroundColor: c.canvas }} contentContainerStyle={[styles.content, { paddingTop: top + 22 }]}>
+  const cache=useQueryClient();
+  const [target,setTarget]=useState<string>();
+  const [refreshing,setRefreshing]=useState(false);
+  const save=useMutation({
+    mutationFn:()=>api.patch('/study/goals/today',{targetMin:Number(target)}),
+    onSuccess:async()=>{setTarget(undefined); await Promise.all(['goal','weekly','profile-today'].map(key=>cache.invalidateQueries({queryKey:[key]})));},
+    onError:e=>Alert.alert('Could not save goal',e.message),
+  });
+  return <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRefreshing(true);void cache.refetchQueries({type:'active'}).finally(()=>setRefreshing(false));}}/>} style={{ backgroundColor: c.canvas }} contentContainerStyle={[styles.content, { paddingTop: top + 22 }]}>
     <FadeIn>
-      <View style={dashboard.header}>
-        <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>Hi, {firstName}</Text>
-        {me?.profile.examGoal ? <Text style={[styles.subtitle, { color: c.muted }]}>{me.profile.examGoal}{me.profile.targetYear ? ` · ${me.profile.targetYear}` : ''}</Text> : null}
+      <View style={[dashboard.header,styles.row,dashboard.spread]}>
+        <View style={{flex:1}}>
+          <Text numberOfLines={1} accessibilityRole="header" style={[styles.title, { color: c.ink }]}>Hi, {firstName}</Text>
+          <Text style={[styles.subtitle,{color:c.muted}]}>{me?.profile.examGoal || "General study"}{me?.profile.targetYear ? " · "+me.profile.targetYear : ""}</Text>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Notifications" onPress={()=>router.push('/notifications')} style={[dashboard.iconTile,{backgroundColor:c.surface}]}><Bell color={c.accent} size={21}/></Pressable>
       </View>
       <View style={[dashboard.hero, { backgroundColor: c.hero }]}>
-        <View pointerEvents="none" style={[dashboard.outerCircle, { borderColor: c.heroLine }]} />
-        <View pointerEvents="none" style={[dashboard.innerCircle, { borderColor: c.heroLine }]} />
-        <View style={[dashboard.iconTile, { backgroundColor: c.heroLine }]}><BookOpen color={c.heroAccent} size={21} /></View>
-        <Text accessibilityRole="header" style={[dashboard.heroTitle, { color: c.heroInk }]}>Make time to focus</Text>
-        <Text style={[styles.body, { color: c.heroMuted }]}>Study at your own pace or start a Pomodoro.</Text>
-        <Button title="Solo study" variant="hero" icon={<ArrowRight size={18} color={c.hero} />} onPress={() => router.navigate('/(tabs)/study')} />
+        <Dawn/>
+        <Text style={{color:c.heroAccent,fontSize:12,fontWeight:'800',letterSpacing:1.4}}>SANKALP</Text>
+        <Text accessibilityRole="header" style={[dashboard.heroTitle, { color: c.heroInk,width:'57%' }]}>Time to focus</Text>
+        <View style={{width:'53%'}}><Button title="Solo study" variant="hero" onPress={() => router.navigate('/(tabs)/study')} /></View>
       </View>
     </FadeIn>
-    <FadeIn delay={60}>
-      <Button title="Browse study rooms" variant="secondary" icon={<Users size={18} color={c.emeraldDark} />} onPress={() => router.navigate('/(tabs)/rooms')} />
-      <Text accessibilityRole="header" style={[styles.section, { color: c.ink }]}>Today’s goal</Text>
+    <FadeIn delay={70}>
+      <View style={[styles.row,{gap:10}]}>
+        <View style={{flex:1}}><Button title="Rooms" icon={<Users size={17} color={c.onAction}/>} onPress={()=>router.navigate('/(tabs)/rooms')}/></View>
+        <View style={{flex:1}}><Button title="Friends" variant="secondary" onPress={()=>router.push('/friends')}/></View>
+      </View>
+      <View style={[styles.row,dashboard.spread]}>
+        <Text accessibilityRole="header" style={[styles.section,{color:c.ink}]}>Today’s goal</Text>
+        <Button variant="ghost" title={target===undefined?'Edit':'Cancel'} icon={<Pencil size={15} color={c.accent}/>} onPress={()=>setTarget(target===undefined?String(goal.data?.targetMin??360):undefined)}/>
+      </View>
+      {target!==undefined&&<Card>
+        <Field label="Daily study target (15–1440 minutes)" keyboardType="number-pad" value={target} onChangeText={setTarget} maxLength={4}/>
+        <Button title="Save goal" loading={save.isPending} disabled={!Number.isInteger(Number(target))||Number(target)<15||Number(target)>1440} onPress={()=>save.mutate()}/>
+      </Card>}
       <Card>
-        {goal.isLoading ? <View style={dashboard.loading}><ActivityIndicator color={c.emerald} accessibilityLabel="Loading daily goal" /></View> : goal.isError ? <Button title="Retry daily goal" variant="secondary" onPress={() => void goal.refetch()} /> : <>
+        {goal.isLoading ? <View style={dashboard.loading}><ActivityIndicator color={c.accent} accessibilityLabel="Loading daily goal" /></View> : goal.isError ? <Button title="Retry daily goal" variant="secondary" onPress={() => void goal.refetch()} /> : <>
           <View style={[styles.row, dashboard.spread]}>
             <Text style={[dashboard.goalValue, { color: c.ink }]}>{goal.data?.achievedMin ?? 0} <Text style={[styles.body, { color: c.muted }]}>/ {goal.data?.targetMin ?? 360} min</Text></Text>
-            <Text style={[styles.chip, dashboard.percent, { color: c.emeraldDark, backgroundColor: c.mint }]}>{percent}%</Text>
+            <Text style={[styles.chip, dashboard.percent, { color: c.accentStrong, backgroundColor: c.tint }]}>{percent}%</Text>
           </View>
           <GoalProgress percent={percent} />
           <Text style={[styles.body, { color: c.muted }]}>{goal.data?.completed ? 'Daily goal complete' : `${Math.max(0, (goal.data?.targetMin ?? 360) - (goal.data?.achievedMin ?? 0))} min to go`}</Text>
         </>}
       </Card>
-      <Button title="Membership passes" variant="ghost" onPress={() => router.push('/pricing')} />
+
     </FadeIn>
+    <Week freezes={streak.data?.freezesAvailable} frozen={!!streak.data?.lastFreezeDate && streak.data.lastFreezeDate.slice(0,10)===goal.data?.date.slice(0,10)}/>
+    <Button title="Membership passes" variant="ghost" onPress={()=>router.push('/pricing')}/>
     <Text accessibilityRole="header" style={[styles.section, { color: c.ink }]}>Your progress</Text>
     <View style={dashboard.stats}>
       <Stat label="Current streak" value={`${streakDays} ${streakDays === 1 ? 'day' : 'days'}`} Icon={Flame} color={c.amber} />
-      <Stat label="Total studied" value={`${me?.profile.totalMinutes ?? 0} min`} Icon={Clock3} color={c.emeraldDark} />
+      <Stat label="Total studied" value={`${me?.profile.totalMinutes ?? 0} min`} Icon={Clock3} color={c.accentStrong} />
     </View>
     <View style={dashboard.stats}>
       <Stat label="Level" value={`${me?.profile.level ?? 1}`} Icon={Layers3} color={c.violet} />
@@ -73,7 +97,7 @@ export default function Dashboard() {
     <Card>
       <Text style={[styles.body, { color: c.muted, marginBottom: 11 }]}>Last 8 weeks</Text>
       <View accessible accessibilityLabel="Daily study activity for the last eight weeks" style={dashboard.heatmap}>
-        {(heatmap.data?.days ?? []).slice(-56).map((day) => <View key={day.date} style={[dashboard.day, { backgroundColor: day.minutes >= 60 ? c.emerald : day.minutes > 0 ? c.activity : c.line }]} />)}
+        {(heatmap.data?.days ?? []).slice(-56).map((day) => <View key={day.date} style={[dashboard.day, { backgroundColor: day.minutes >= 60 ? c.accent : day.minutes > 0 ? c.activity : c.line }]} />)}
       </View>
     </Card>
     <Text accessibilityRole="header" style={[styles.section, { color: c.ink }]}>Live rooms</Text>

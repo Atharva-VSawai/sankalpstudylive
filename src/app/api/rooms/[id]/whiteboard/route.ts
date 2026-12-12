@@ -5,6 +5,7 @@ import { addWhiteboardStroke, listWhiteboardStrokes, clearWhiteboard, undoWhiteb
 
 // GET /api/rooms/[id]/whiteboard — all strokes (for late joiners)
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getAuth(req))) return unauthorized()
   const { id } = await params
   return ok({ strokes: listWhiteboardStrokes(id) })
 }

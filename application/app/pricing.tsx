@@ -1,10 +1,37 @@
-import React from 'react';
-import { Alert, ScrollView, Text } from 'react-native';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Loading, styles } from '../components/ui';
-import { api } from '../lib/api';
+import { ScrollView, Text, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Billing } from '../components/Billing';
+import { Button, styles } from '../components/ui';
 import { useAppColors } from '../lib/theme';
-import { purchaseFocusPass } from '../lib/focus-pass';
-import RazorpayCheckout from 'react-native-razorpay';
-const plans = [{ name: 'Focus Pass', price: '₹14', detail: 'Unlimited rooms for 24 hours' }, { name: 'Monthly', price: '₹179', detail: 'Unlimited room access every month' }, { name: '6 Months', price: '₹699', detail: 'Save 35% vs monthly' }, { name: 'Yearly', price: '₹999', detail: 'Best value for consistent aspirants' }];
-export default function Pricing() { const c = useAppColors(); const qc = useQueryClient(); const sub = useQuery({ queryKey: ['subscription'], queryFn: () => api.get<any>('/subscriptions') }); const history = useQuery({ queryKey: ['payments'], queryFn: () => api.get<{ payments: any[] }>('/payments/history') }); const [busy, setBusy] = React.useState(false); if (sub.isLoading) return <Loading />; if (sub.isError) return <Button title='Could not load plans · Retry' onPress={() => void sub.refetch()} />; const purchase = async (plan: typeof plans[number]) => { if (plan.name === 'Free') return; setBusy(true); try { if (plan.name === 'Focus Pass') { await purchaseFocusPass(); Alert.alert('Payment successful', 'Focus Pass activated.'); } else if (plan.name === 'Monthly') { const order = await api.post<any>('/payments/razorpay/subscription', {}); await RazorpayCheckout.open({ key: order.keyId, subscription_id: order.subscriptionId, name: 'Sankalp Monthly', description: 'Unlimited study rooms', prefill: { name: sub.data?.profile?.displayName }, theme: { color: '#13b978' } }); Alert.alert('Subscription started', 'Your subscription will activate after server confirmation.'); } else { const code = plan.name === '6 Months' ? 'SIX_MONTH' : 'YEARLY'; const order = await api.post<any>('/payments/razorpay/order', { planCode: code }); const result = await RazorpayCheckout.open({ key: order.keyId, amount: order.amount, currency: order.currency, order_id: order.orderId, name: 'Sankalp', description: `${plan.name} — Unlimited study rooms`, theme: { color: '#13b978' } }); const verified = await api.post<any>('/payments/razorpay/verify', result); Alert.alert(verified.verified ? 'Payment successful' : 'Payment verification failed', verified.verified ? `${verified.plan} plan activated.` : 'Please contact support.'); } void qc.invalidateQueries({ queryKey: ['subscription'] }); void qc.invalidateQueries({ queryKey: ['payments'] }); } catch (e: any) { Alert.alert('Checkout failed', e.message ?? 'Payment was cancelled.'); } finally { setBusy(false); } }; return <ScrollView style={{ backgroundColor: c.canvas }} contentContainerStyle={styles.content}><Text style={[styles.title, { color: c.ink }]}>Plans for every aspirant</Text><Text style={[styles.subtitle, { color: c.muted, marginTop: 8 }]}>Solo study, Pomodoro, communities, and browsing rooms stay free. Paid plans unlock room access beyond the server-enforced free allowance.</Text><Card style={{ marginTop: 20 }}><Text style={[styles.section, { color: c.ink, marginTop: 0 }]}>Current access</Text><Text style={[styles.body, { color: c.muted }]}>{sub.data?.subscription?.plan ?? 'Free'} · {sub.data?.subscription?.status ?? 'active'}</Text></Card>{plans.map(plan => <Card key={plan.name}><Text style={[styles.section, { color: c.ink, marginTop: 0 }]}>{plan.name}</Text><Text style={[styles.title, { color: c.emeraldDark }]}>{plan.price}</Text><Text style={[styles.body, { color: c.muted }]}>{plan.detail}</Text><Button title={plan.name === 'Free' ? 'Current plan' : 'Pay securely with Razorpay'} disabled={busy || plan.name === 'Free'} loading={busy} onPress={() => purchase(plan)} /></Card>)}<Text style={[styles.section, { color: c.ink }]}>Payment history</Text>{history.isError && <Button title="Retry payment history" variant="ghost" onPress={() => void history.refetch()} />}{(history.data?.payments ?? []).map((p: any) => <Card key={p.id}><Text style={[styles.body, { color: c.ink, fontWeight: '700' }]}>{p.plan ?? 'Sankalp plan'}</Text><Text style={[styles.body, { color: c.muted }]}>{p.status} · {typeof p.amount === 'number' ? `₹${(p.amount / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : ''}</Text></Card>)}</ScrollView>; }
+
+export default function Pricing() {
+  const c = useAppColors();
+  const { top, bottom } = useSafeAreaInsets();
+  const { roomId, reason } = useLocalSearchParams<{ roomId?: string; reason?: string }>();
+  const expired = reason === 'limit';
+  return (
+    <ScrollView
+      style={{ backgroundColor: c.canvas }}
+      contentContainerStyle={[styles.content, { paddingTop: top + 8, paddingBottom: bottom + 28 }]}
+    >
+      <View style={[styles.row, { justifyContent: 'space-between' }]}>
+        <Button
+          title="Back"
+          variant="ghost"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/rooms'))}
+        />
+        {expired && (
+          <Button title="Study solo" variant="ghost" onPress={() => router.replace('/(tabs)/study')} />
+        )}
+      </View>
+      <Text style={[styles.title, { color: c.ink, marginBottom: 18 }]}>Plans & payments</Text>
+      <Billing
+        full
+        expired={expired}
+        roomId={roomId}
+        onReturn={() => router.replace({ pathname: '/room/[id]', params: { id: roomId } })}
+      />
+    </ScrollView>
+  );
+}

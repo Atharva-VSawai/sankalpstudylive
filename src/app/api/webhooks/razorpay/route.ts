@@ -166,6 +166,7 @@ export async function POST(req: NextRequest) {
     await db.subscription.update({
       where: { id: internalSub.id },
       data: {
+        plan: "monthly",
         status: "active",
         expiresAt,
         renewsAt: expiresAt,

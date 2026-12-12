@@ -45,6 +45,7 @@ class MainApplication : Application(), ReactApplication {
     } catch (e: IllegalArgumentException) {
       ReleaseLevel.STABLE
     }
+    com.livekit.reactnative.LiveKitReactNative.setup(this, com.livekit.reactnative.audio.AudioType.MediaAudioType())
     loadReactNative(this)
     ApplicationLifecycleDispatcher.onApplicationCreate(this)
   }

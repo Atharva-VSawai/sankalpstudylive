@@ -7,6 +7,7 @@ const ALLOWED = ["🔥", "👏", "💪", "🙏", "💡", "✨", "🚀", "❤️"
 
 // GET /api/rooms/[id]/reactions — recent reactions (for late joiners)
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getAuth(req))) return unauthorized()
   const { id } = await params
   return ok({ reactions: listReactions(id) })
 }

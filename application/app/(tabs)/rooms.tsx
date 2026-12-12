@@ -1,33 +1,167 @@
-import React, { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { useIsFocused } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import { ChevronRight, Plus, Radio, BookOpen } from 'lucide-react-native';
+import { useAccess } from '../../components/Billing';
 import { api } from '../../lib/api';
-import { Room } from '../../lib/types';
-import { Button, Card, Empty, Field, Loading, styles } from '../../components/ui';
+import type { Room } from '../../lib/types';
+import { Button, Card, Empty, FadeIn, Field, Loading, styles } from '../../components/ui';
 import { useAppColors } from '../../lib/theme';
 
 export default function Rooms() {
   const c = useAppColors();
+  const { top } = useSafeAreaInsets();
+  const access = useAccess();
+  const focused = useIsFocused();
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
-  const [onlyLive, setOnlyLive] = useState(false);
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
   const q = useInfiniteQuery({
-    queryKey: ['all-rooms', term, onlyLive],
-    queryFn: ({ pageParam }) => api.get<{ rooms: Room[]; page: number; limit: number; total: number }>('/rooms', { q: term, live: onlyLive, limit: 30, page: pageParam }),
+    queryKey: ['all-rooms', term, live],
+    queryFn: ({ pageParam }) =>
+      api.get<{ rooms: Room[]; page: number; limit: number; total: number }>('/rooms', {
+        q: term,
+        live,
+        public: true,
+        limit: 30,
+        page: pageParam,
+      }),
     initialPageParam: 1,
-    getNextPageParam: (page) => page.page * page.limit < page.total ? page.page + 1 : undefined,
+    enabled: focused,
+    staleTime: 15000,
+    refetchInterval: focused ? 45000 : false,
+    getNextPageParam: (p) => (p.page * p.limit < p.total ? p.page + 1 : undefined),
   });
-  const rooms = [...new Map(q.data?.pages.flatMap((page) => page.rooms.map((room) => [room.id, room] as const))).values()];
-  return <ScrollView style={{ backgroundColor: c.canvas }} contentContainerStyle={styles.content}>
-    <Text style={[styles.title, { color: c.ink }]}>Live rooms</Text>
-    <Text style={[styles.subtitle, { color: c.muted, marginTop: 8, marginBottom: 22 }]}>Study alongside people who are showing up today.</Text>
-    <Button title="Membership passes" variant="secondary" onPress={() => router.push('/pricing')} />
-    <Field label="Find a room" value={search} onChangeText={setSearch} onSubmitEditing={() => setTerm(search.trim())} returnKeyType="search" />
-    <Button title="Search rooms" variant="secondary" onPress={() => setTerm(search.trim())} />
-    <Button title={onlyLive ? 'Show all rooms' : 'Show live only'} variant="ghost" onPress={() => setOnlyLive(!onlyLive)} />
-    {q.isLoading ? <Loading /> : q.isError ? <Card><Text style={[styles.section, { color: c.ink, marginTop: 0 }]}>Rooms are unavailable</Text><Text style={[styles.body, { color: c.muted, marginBottom: 12 }]}>Check your connection and try again.</Text><Button title="Retry" variant="secondary" onPress={() => q.refetch()} loading={q.isFetching} /></Card> : rooms.length ? rooms.map(r => <Card key={r.id}><Text style={[styles.section, { color: c.ink, marginTop: 0 }]}>{r.name}</Text><Text style={[styles.body, { color: c.muted, marginBottom: 10 }]}>{r.description ?? 'A quiet room for focused study.'}</Text><Text style={[styles.body, { color: c.emeraldDark, marginBottom: 12 }]}>{r.isLive ? '● Live' : '○ Offline'} · {r.participantCount} participants</Text><Button title="View room" variant="secondary" onPress={() => router.push(`/room/${r.id}`)} /></Card>) : <Empty title="Nothing live right now" body="Create or browse a room when you are ready." />}
-    {q.hasNextPage && <Button title="Load more rooms" loading={q.isFetchingNextPage} onPress={() => void q.fetchNextPage()} />}
-    <Button title="Create a room" onPress={() => router.push('/create-room')} />
-  </ScrollView>;
+  const rooms = useMemo(
+    () => [...new Map(q.data?.pages.flatMap((p) => p.rooms.map((r) => [r.id, r] as const))).values()],
+    [q.data],
+  );
+  return (
+    <FlatList
+      style={{ backgroundColor: c.canvas }}
+      contentContainerStyle={[styles.content, { paddingTop: top + 20 }]}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      data={rooms}
+      keyExtractor={(room) => room.id}
+      initialNumToRender={7}
+      refreshing={q.isRefetching}
+      onRefresh={() => void q.refetch()}
+      ListHeaderComponent={
+        <>
+          <View style={[styles.row, { justifyContent: 'space-between', marginBottom: 18 }]}>
+            <Text style={[styles.title, { color: c.ink }]}>Study rooms</Text>
+            <Button
+              title="New"
+              icon={<Plus size={17} color={c.onAction} />}
+              onPress={() => router.push('/create-room')}
+            />
+          </View>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/pricing')}>
+            <Card style={[styles.row, { backgroundColor: c.hero, padding: 14, gap: 8 }]}>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={{ color: c.heroInk, fontWeight: '700' }}>
+                  {access.data?.isPaid
+                    ? access.data.planName
+                    : access.data
+                      ? Math.ceil(access.data.remainingFreeSeconds / 60) + ' free minutes left'
+                      : 'Room access'}
+                </Text>
+                <Text style={{ color: c.heroMuted, fontSize: 12 }}>
+                  {access.data?.isPaid ? 'Unlimited study rooms' : 'Shared across all rooms'}
+                </Text>
+              </View>
+              <Text style={{ color: c.heroAccent, fontWeight: '700' }}>View plans</Text>
+              <ChevronRight size={16} color={c.heroAccent} />
+            </Card>
+          </Pressable>
+          <Field
+            accessibilityLabel="Search rooms"
+            placeholder="Search by room or exam"
+            autoCorrect={false}
+            value={search}
+            onChangeText={setSearch}
+            onSubmitEditing={() => setTerm(search.trim())}
+            returnKeyType="search"
+          />
+          <View style={[styles.row, { gap: 8, marginBottom: 18 }]}>
+            {['All rooms', 'Live now'].map((label, i) => (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                accessibilityState={{ selected: live === !!i }}
+                onPress={() => setLive(!!i)}
+                style={[
+                  styles.chip,
+                  { paddingVertical: 11, backgroundColor: live === !!i ? c.hero : c.surface },
+                ]}
+              >
+                <Text style={{ fontWeight: '700', color: live === !!i ? c.heroInk : c.muted }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      }
+      ListEmptyComponent={
+        q.isLoading ? (
+          <Loading />
+        ) : q.isError ? (
+          <Button title="Retry rooms" onPress={() => void q.refetch()} />
+        ) : (
+          <Empty
+            title={term ? 'No matching rooms' : 'No rooms here yet'}
+            body="Try another search or create your own room."
+          />
+        )
+      }
+      renderItem={({ item: r, index }) => {
+        const Icon = r.isLive ? Radio : BookOpen;
+        const ended = r.acceptsParticipants === false;
+        return (
+          <Pressable
+            accessibilityRole="button"
+            disabled={ended}
+            onPress={() => router.push('/room/' + r.id)}
+            style={({ pressed }) => ({ opacity: pressed || ended ? 0.6 : 1 })}
+          >
+            <FadeIn delay={Math.min(index, 4) * 45}>
+              <Card style={[styles.row, { gap: 12 }]}>
+                <View style={{ backgroundColor: r.isLive ? c.hero : c.tint, padding: 13, borderRadius: 16 }}>
+                  <Icon color={r.isLive ? c.heroAccent : c.accent} size={21} />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ fontSize: 17, fontWeight: '700', color: c.ink }}>{r.name}</Text>
+                  <Text style={{ color: r.isLive ? c.accentStrong : c.muted }}>
+                    {ended
+                      ? 'Ended'
+                      : r.isLive
+                        ? r.participantCount + ' studying now'
+                        : 'Open · be the first'}
+                    {r.requiresMembership ? ' · Group' : ''}
+                  </Text>
+                </View>
+                {!ended && <ChevronRight color={c.muted} size={19} />}
+              </Card>
+            </FadeIn>
+          </Pressable>
+        );
+      }}
+      ListFooterComponent={
+        q.hasNextPage ? (
+          <Button
+            title={q.isFetchNextPageError ? 'Retry more rooms' : 'More rooms'}
+            loading={q.isFetchingNextPage}
+            onPress={() => void q.fetchNextPage()}
+          />
+        ) : null
+      }
+    />
+  );
 }

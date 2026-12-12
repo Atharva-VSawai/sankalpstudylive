@@ -295,3 +295,26 @@
 - Web renders the authorized LiveKit grid while attendance is confirmed. Study controls still require confirmed admission. Exit disconnects media and immediately opens a save status with retry. A confirmed short exit returns to Rooms, and a credited exit retains the session summary. Pending saves survive refresh in the same tab and are resolved before another admission attempt.
 - Tested the patch in an isolated localhost app with a disposable PostgreSQL database and uniquely named rooms in the existing LiveKit project. Warm room grid rendered in 0.70–1.19 seconds and admission completed in 1.15–1.51 seconds. The exit screen appeared in 0.38 seconds with a save still pending. Verified short-session return to Rooms, rejoining, and a credited one-minute session with 10 XP. The first local summary request included development compilation. Browser timings and captures are under `audit-output/room-latency-2026-12-10/`.
 - `bun test` passed 13 tests, including the stale-snapshot admission regression. `bun run lint` and `bunx --no-install tsc --noEmit` passed. The Android contract and architecture documents are absent from this checkout. Production timing verification remains pending.
+
+## 2026-12-12 — Admin pass access and reward notifications
+
+- Added active plan links and name, username, and email search to Admin > Users. Administrators can confirm a standard-duration grant, replacement, or revocation for another account.
+- Added PATCH /api/admin/users/[id]/pass with grant_pass or revoke_pass, plan for grants, and version (current subscription updatedAt or null). The transaction updates shared access, schedules the free allowance, records the audit event, and replaces unread pass notices. Gifts do not charge or renew. Existing external billing continues independently. A later confirmed recurring charge restores the monthly plan.
+- Added GET /api/notifications?passChange=true and reused the existing read endpoint on web and mobile. Both clients check every 30 seconds and support reduced motion. Expired and superseded gifts are suppressed.
+- The referenced docs/mobile-contract.md and docs/architecture.md were absent. Used the existing Prisma models and shared REST conventions. No schema changes.
+- Passed bun test (30 tests including mocked API cases), web and mobile TypeScript checks, and bun run lint. No live payment, production database, or device testing.
+
+## 2026-12-12 — Website theme and motion
+
+- Replaced the green web theme with indigo and lavender surfaces, warm highlights and a navy dark mode. Kept the original logo, live status cues and community colors. Added an original WebP study illustration and retained the six-person sample room in an accessible dialog.
+- Added responsive public navigation, progress on scroll, staggered section and card entrances, focus states, theme and timer transitions. Kept native scrolling and respected reduced motion for the new effects. Updated dashboard, pricing, rooms, community lists, Solo Study and SVG/chart styling. No app, service or schema edits in this design pass.
+- Reviewed Motion useScroll/useInView, the web.dev animation guide, Radix color roles and WCAG contrast guidance. Used the existing Framer Motion dependency.
+- Chrome checks with intercepted API fixtures covered desktop and mobile widths, both themes, reduced motion, room preview, exam search, FAQ, pricing, authentication redirects, dashboard, Solo Study, rooms and communities. Verified the scroll progress transform and that switching timer modes retained the typed task. On a 360 by 800 viewport the Stop and save button ended at y=658 above the bottom nav at y=735. No production payments or live calls tested.
+- All 30 automated tests, TypeScript and lint passed.
+
+## 2026-12-12 — Website guest room previews
+
+- Added signed-out exam search, room links and active student totals refreshed every 15 seconds from admitted sessions. Preview access covers open, listed public default rooms only.
+- Added a ten-minute signed browser pass shared across rooms, viewer-only LiveKit grants through the existing token route, countdown, disconnect and sign-in prompts. Guests never create memberships, study sessions or XP. Server timers are backed by sweeps on member heartbeats. Clearing cookies can reset anonymous access.
+- Required authentication for member room details, chat, presence, whiteboard and reaction reads. No Android client or schema edits. The referenced mobile contract and architecture documents were absent.
+- Verified local GATE and General Study guest connections, continuing countdown, exam search, camera sign-in prompt and 401s for protected endpoints. Both rooms were empty. Expiry was tested in unit tests. All 23 website tests, TypeScript and bun run lint passed.

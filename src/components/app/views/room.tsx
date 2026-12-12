@@ -773,7 +773,7 @@ export function RoomView({ id }: { id: string }) {
         <div className="text-center min-w-0 flex-1 px-2">
           <h1 className="font-semibold truncate text-sm md:text-base">{room?.name ?? "Study room"}</h1>
           <p className="text-[10px] text-muted-foreground">
-            {isConnected ? `${count} ${count === 1 ? "student" : "students"} studying · ` : ""}Silent focus room
+            {isConnected ? `${count} ${count === 1 ? "student" : "students"} studying · ` : ""}Silent focus room{room?.isDefaultRoom && !room?.isPrivate && " · Guests can watch for 10 minutes"}
           </p>
         </div>
         <div className="flex items-center justify-end gap-2 min-w-16">
@@ -946,7 +946,7 @@ export function RoomView({ id }: { id: string }) {
 // and remote (RemoteVideoTrack) participants. Listens to participant track
 // events so the tile updates when the user toggles their camera on/off.
 // Pin/unpin controls appear on hover; pinning promotes the tile to full stage.
-function ParticipantTile({
+export function ParticipantTile({
   participant,
   isMe,
   isPinned = false,

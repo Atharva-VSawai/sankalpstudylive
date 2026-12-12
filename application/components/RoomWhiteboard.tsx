@@ -28,7 +28,7 @@ export function RoomWhiteboard({ roomId }: { roomId: string }) {
     x: Math.max(0, Math.min(1, nativeEvent.locationX / width)),
     y: Math.max(0, Math.min(1, nativeEvent.locationY / height)),
   });
-  const visible: Stroke[] = [...(query.data?.strokes ?? []), ...(preview.length ? [{ id: 'preview', points: preview, color: c.emerald }] : [])];
+  const visible: Stroke[] = [...(query.data?.strokes ?? []), ...(preview.length ? [{ id: 'preview', points: preview, color: c.accent }] : [])];
   return <Card>
     <Text style={[styles.section, { color: c.ink, marginTop: 0 }]}>Whiteboard</Text>
     <View
@@ -45,7 +45,7 @@ export function RoomWhiteboard({ roomId }: { roomId: string }) {
       onResponderRelease={() => {
         const stroke = points.current;
         points.current = [];
-        if (stroke.length) update.mutate({ points: stroke, color: c.emerald });
+        if (stroke.length) update.mutate({ points: stroke, color: c.accent });
       }}
       onResponderTerminate={() => { points.current = []; setPreview([]); }}
       style={{ height, backgroundColor: c.canvas, borderRadius: 12, overflow: 'hidden' }}

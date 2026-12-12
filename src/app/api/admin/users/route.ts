@@ -2,6 +2,8 @@ import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
 import { ok, unauthorized, forbidden, badRequest, getAuth, isModerator } from "@/lib/api"
 
+import { isPaidPlanActive } from "@/lib/pricing"
+
 // GET /api/admin/users?status=&role=&q=&page=&limit=
 export async function GET(req: NextRequest) {
   const ctx = await getAuth(req)
@@ -17,11 +19,14 @@ export async function GET(req: NextRequest) {
   const where: any = {}
   if (status) where.status = status
   if (role) where.role = role
-  if (q) where.email = { contains: q }
+  if (q) {
+    const match = { contains: q, mode: "insensitive" }
+    where.OR = [{ email: match }, { profile: { displayName: match } }, { profile: { username: match } }]
+  }
   const [users, total] = await Promise.all([
     db.user.findMany({
       where,
-      include: { profile: true },
+      include: { profile: true, subscription: true },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
@@ -32,6 +37,7 @@ export async function GET(req: NextRequest) {
     users: users.map((u) => ({
       id: u.id,
       email: u.email,
+      plan: isPaidPlanActive(u.subscription) ? u.subscription?.plan : "free",
       role: u.role,
       status: u.status,
       createdAt: u.createdAt,

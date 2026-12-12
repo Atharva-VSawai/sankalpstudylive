@@ -96,7 +96,7 @@ async function request<T>(
       error?.name === "AbortError" ? "NETWORK_TIMEOUT" : "NETWORK_ERROR",
       error?.name === "AbortError"
         ? `Sankalp took too long to respond. Check the phone's internet connection and try again.`
-        : `Could not reach Sankalp at ${API_URL}. Check the phone's internet connection or set EXPO_PUBLIC_API_URL to the computer's LAN address before building. (${error?.message ?? "request failed"})`,
+        : `Could not reach Sankalp. Check your connection and try again.`,
       0,
     );
   } finally {

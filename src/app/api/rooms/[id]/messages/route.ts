@@ -5,6 +5,7 @@ import { postMessage, listMessages } from "@/lib/presence"
 
 // GET /api/rooms/[id]/messages
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getAuth(req))) return unauthorized()
   const { id } = await params
   const limit = Math.min(200, Number(new URL(req.url).searchParams.get("limit") || 50))
   return ok({ messages: listMessages(id, limit) })

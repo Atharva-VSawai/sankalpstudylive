@@ -3,3 +3,7 @@ node_modules/
 dist/
 verification/
 *.log
+
+# Local emulator captures with demo account data
+/Sankalp-screenshots.zip
+/Sankalp-walkthrough.html

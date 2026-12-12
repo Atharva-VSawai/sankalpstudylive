@@ -1,4 +1,4 @@
-import type { FreeRoomAllowance, Subscription } from "@prisma/client"
+import type { Prisma, FreeRoomAllowance, Subscription } from "@prisma/client"
 import { db } from "@/lib/db"
 import { closeSession } from "@/lib/study-session"
 import { isPaidPlanActive } from "@/lib/pricing"
@@ -148,12 +148,12 @@ export async function getEntitlement(userId: string): Promise<Entitlement> {
 // Start a fresh free allowance at the exact moment a paid entitlement ends.
 // This keeps free access from being consumed during a paid pass while making
 // the post-pass 30-minute window deterministic and server-authoritative.
-export async function scheduleFreeAllowanceAfterPaidPlan(userId: string, startsAt: Date): Promise<void> {
-  const existing = await db.freeRoomAllowance.findUnique({
+export async function scheduleFreeAllowanceAfterPaidPlan(userId: string, startsAt: Date, client: Prisma.TransactionClient = db): Promise<void> {
+  const existing = await client.freeRoomAllowance.findUnique({
     where: { userId },
     select: { activeSessionId: true },
   })
-  await db.freeRoomAllowance.upsert({
+  await client.freeRoomAllowance.upsert({
     where: { userId },
     create: {
       userId,

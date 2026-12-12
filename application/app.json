@@ -8,7 +8,7 @@
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.sankalp.study",
-      "adaptiveIcon": { "foregroundImage": "../public/branding/icon-512.png", "backgroundColor": "#071411" },
+      "adaptiveIcon": { "foregroundImage": "../public/branding/icon-512.png", "backgroundColor": "#12162E" },
       "permissions": ["CAMERA"]
     },
     "plugins": ["expo-router", "expo-secure-store", ["expo-camera", { "cameraPermission": "Sankalp uses your camera for optional study timelapses and LiveKit rooms." }], ["expo-image-picker", { "photosPermission": "Sankalp uses your photos for your profile picture." }]],
