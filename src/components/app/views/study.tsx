@@ -12,6 +12,7 @@ import { Play, Pause, Square, RotateCcw, Coffee, Timer as TimerIcon, Zap, Target
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { useConfetti } from "@/components/app/confetti"
+import { studyPresets } from "../study-presets"
 import { AmbientSounds } from "@/components/app/ambient-sounds"
 import { ActiveStudySession, activeStudyQueryKey } from "@/lib/active-study"
 
@@ -20,7 +21,8 @@ export function StudyView() {
   const confetti = useConfetti()
   const [saving, setSaving] = useState(false)
   const [intention, setIntention] = useState("")
-  const { navigate } = useRouter()
+  const { navigate, route } = useRouter()
+  const [focus, rest] = studyPresets.find(([minutes]) => String(minutes) === route.query.get("focus")) ?? studyPresets[1]
   const qc = useQueryClient()
 
   const { data: goal } = useQuery({ queryKey: ["goals", "today"], queryFn: () => api.get<any>("/study/goals/today") })
@@ -31,9 +33,9 @@ export function StudyView() {
     refetchInterval: 5000,
   })
   const [mode, setMode] = useState<"focus" | "break">("focus")
-  const [focusMin, setFocusMin] = useState(25)
-  const [breakMin, setBreakMin] = useState(5)
-  const [remaining, setRemaining] = useState(25 * 60)
+  const [focusMin, setFocusMin] = useState<number>(focus)
+  const [breakMin, setBreakMin] = useState<number>(rest)
+  const [remaining, setRemaining] = useState(focus * 60)
   const [running, setRunning] = useState(false)
   const [round, setRound] = useState(0)
   const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null)
@@ -252,7 +254,7 @@ export function StudyView() {
 
             {/* Presets */}
             <div className="mt-6 grid grid-cols-3 gap-2">
-              {[[15, 3], [25, 5], [50, 10]].map(([f, b]) => (
+              {studyPresets.map(([f, b]) => (
                 <button key={f} onClick={() => { setFocusMin(f); setBreakMin(b); setRemaining(f * 60); setRunning(false); setMode("focus") }} className={cn("rounded-lg border p-2 text-center transition", focusMin === f ? "border-primary bg-primary/5" : "hover:bg-accent")}>
                   <div className="text-sm font-semibold">{f}/{b}</div>
                   <div className="text-xs text-muted-foreground">focus / break</div>

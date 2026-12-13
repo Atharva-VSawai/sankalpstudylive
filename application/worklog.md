@@ -32,6 +32,12 @@ Reviewed the Next.js app shell, feature views, API routes and Prisma models. The
 - Ran app TypeScript, app lint, repository lint and 10 passing billing tests with node --experimental-strip-types --test billing.test.mjs. No real payment, recurring mandate or complete 30-minute exhaustion was performed. Scheduled sessions returned HTTP 503 from the deployed service.
 - Reviewed and packaged 32 Android captures in Sankalp-walkthrough.html and Sankalp-screenshots.zip. They contain demo account data and are excluded from Git.
 
+## 2026-12-13 — General Study and ambient playback
+
+- Today now starts General Study directly via the usual token and admission flow. Replaced room collaboration controls and chat polling with four bundled synthetic sound loops, volume and stop. Added the same sounds to active solo study.
+- Built and installed x86_64 debug with Expo Audio on Medium_Phone. Demo sign-in and direct admission worked. Verified active playback for each selection, closing the sheet and leaving with audio running. Changed blur handling after a released-player error and verified a clean exit with zero active audio tracks. Captures in verification/general-study are local only.
+- App TypeScript, lint and 10 billing tests passed. No API or schema changes.
+
 ## 2026-12-13 · App identity
 - Applied the shared Sankalp wordmark to login and registration and exported adaptive, round, legacy and splash assets at all five Android densities. Expo uses local assets/brand files. Regenerate with node scripts/export-brand.mjs from the repository root.
 - App type check and Android x86_64 debug assembly passed. No install over the active emulator session.

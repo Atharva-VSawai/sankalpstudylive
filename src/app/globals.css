@@ -5,6 +5,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@theme {
+  --text-xs: .875rem;
+  --text-sm: .96875rem;
+}
+
 @theme inline {
   --color-brand-emerald: var(--primary);
   --color-brand-saffron: var(--brand-saffron);
@@ -269,17 +274,6 @@
   .hero-copy > :nth-child(3) { animation-delay: 130ms; }
   .hero-copy > :nth-child(4) { animation-delay: 195ms; }
   .hero-copy > :nth-child(5) { animation-delay: 260ms; }
-  @keyframes scene-scroll {
-    from { transform: scale(1); }
-    to { transform: scale(1.07); }
-  }
-  @supports (animation-timeline: view()) {
-    .study-scene img {
-      animation: scene-scroll linear both;
-      animation-timeline: view();
-      animation-range: exit 0% exit 100%;
-    }
-  }
   @keyframes turn-in {
     from { transform: rotate(-60deg) scale(.65); opacity: .3; }
     to { transform: none; opacity: 1; }
@@ -303,5 +297,103 @@
       animation-timeline: view();
       animation-range: entry 0% entry 22%;
     }
+  }
+}
+
+.study-preview {
+  display: grid;
+  grid-template-columns: 1fr 1.13fr 1fr;
+  align-items: center;
+  gap: 1.4%;
+  max-width: 74rem;
+  margin: clamp(2rem, 4vw, 3.75rem) auto 0;
+}
+.study-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: clamp(1rem, 2vw, 2rem);
+  aspect-ratio: 560 / 450;
+  background: var(--muted);
+  box-shadow: 0 18px 36px -18px #251c3955;
+}
+.study-frame:first-child { rotate: -4deg; }
+.study-frame:last-child { rotate: 4deg; }
+.study-frame video { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 639px) {
+  .study-preview { display: block; max-width: 27rem; }
+  .study-frame:not(:nth-child(2)) { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .study-frame { animation: arrive .75s .15s backwards; }
+  .study-frame:nth-child(2) { animation-delay: .24s; }
+  .study-frame:last-child { animation-delay: .33s; }
+  .hero-copy path { stroke-dasharray: 400; animation: underline-study .85s .35s backwards; }
+  @keyframes underline-study { from { stroke-dashoffset: 400; } }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .study-frame { transition: rotate .45s, scale .45s; }
+  .study-frame:hover { rotate: 0deg; scale: 1.025; }
+}
+
+.landing > section[id] { scroll-margin-top: 0; outline: none; }
+.explore-link { position: relative; padding-block: .65rem; }
+.explore-link::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  scale: 0 1;
+}
+.explore-link:is(:hover, :focus-visible, [aria-current])::after { scale: 1; }
+.tool-row { display: grid; align-items: center; gap: 2rem; }
+@media (min-width: 768px) {
+  .tool-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7%; }
+}
+.tool-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 22rem;
+  padding: 2.25rem clamp(.75rem, 3vw, 2.5rem);
+  border-radius: 2rem;
+}
+.timer-scene {
+  color: white;
+  background: radial-gradient(ellipse at 90% 0%, #8773ea, transparent 65%), linear-gradient(135deg, #4736ab, #17163c);
+}
+.timer-example {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  width: 13rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(#342a82, #352c7b) padding-box, conic-gradient(#ffca81 83.33%, #ffffff45 0) border-box;
+  border: 6px solid transparent;
+  box-shadow: 0 0 0 10px #ffffff10, 0 1rem 3rem #17163c50;
+}
+.sound-scene {
+  background: repeating-radial-gradient(ellipse at 12% 120%, transparent 0 18px, #ffffff55 19px 20px),
+    linear-gradient(130deg, #b3e7e0, #a39de8);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .explore-link::after { transition: scale .24s ease; }
+  .timer-example { animation: dial-in .45s ease-out; }
+  @keyframes dial-in { from { opacity: .5; transform: perspective(500px) rotateX(-26deg); } }
+  @supports (animation-timeline: view()) {
+    .tool-row > * {
+      animation: tool-enter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+    .tool-row > :first-child { --entry-x: -1.2rem; }
+    .tool-row > :last-child { --entry-x: 1.2rem; }
+    .tool-row:has(.sound-scene) > :first-child { --entry-x: 1.2rem; }
+    .tool-row:has(.sound-scene) > :last-child { --entry-x: -1.2rem; }
+    @keyframes tool-enter { from { opacity: .45; translate: var(--entry-x) 1rem; } }
   }
 }

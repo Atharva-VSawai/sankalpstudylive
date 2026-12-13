@@ -866,13 +866,13 @@ export function RoomView({ id }: { id: string }) {
         <div className="flex items-center justify-center gap-3 py-2 border-t" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
           <ControlBtn active={camOn} onClick={toggleCam} on={<Video className="size-5" />} off={<VideoOff className="size-5" />} label={camOn ? "Stop video" : "Camera"} />
           <ControlBtn active={timelapseRecording} onClick={toggleTimelapse} on={<Film className="size-5" />} off={<Film className="size-5" />} label={timelapseRecording ? "Stop timelapse" : "Timelapse"} />
-          <ControlBtn active={showAmbient} onClick={() => setShowAmbient(!showAmbient)} on={<Headphones className="size-5" />} off={<Headphones className="size-5" />} label="Ambient" />
+          <ControlBtn active={showAmbient} onClick={() => setShowAmbient(!showAmbient)} on={<Headphones className="size-5" />} off={<Headphones className="size-5" />} label="Sounds" />
           <button onClick={() => void leave()} disabled={finalizing} className="inline-flex items-center justify-center size-11 rounded-full bg-destructive text-white hover:bg-destructive/90 transition-colors disabled:cursor-wait disabled:opacity-60" title="End Session" aria-label="End Session"><PhoneOff className="size-5" /></button>
         </div>
       </div>}
 
       {/* ── Ambient sounds popover ── */}
-      {isConnected && showAmbient && <div className="absolute bottom-24 right-3 w-56 z-30"><AmbientSounds compact /></div>}
+      {isConnected && <div hidden={!showAmbient} className="absolute bottom-24 right-3 w-80 max-w-[92vw] z-30"><AmbientSounds compact /></div>}
       {/* ── Pomodoro settings dialog ── */}
       {isConnected && showSettings && <PomodoroSettings config={config} onSave={saveConfig} onClose={() => setShowSettings(false)} onRestoreFocus={() => settingsButtonRef.current?.focus()} />}
 

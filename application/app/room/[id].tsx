@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Video, VideoOff, Timer, Clapperboard, LayoutGrid, LogOut, ArrowLeft } from "lucide-react-native";
-import { RoomWhiteboard } from "../../components/RoomWhiteboard";
+import { Video, VideoOff, Timer, Clapperboard, Headphones, LogOut, ArrowLeft } from "lucide-react-native";
+import { useAmbientSounds } from "../../components/AmbientSounds";
 import { useReducedMotion } from "../../lib/motion";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, View } from "react-native";
@@ -69,7 +69,8 @@ export default function Room() {
   const [needsGroup, setNeedsGroup] = useState(false);
   const qc = useQueryClient();
   const reduced = useReducedMotion();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, direct } = useLocalSearchParams<{ id: string; direct?: string }>();
+  const attempted = useRef(false);
   const [room, setRoom] = useState<RoomData>();
   const [showTools, setShowTools] = useState(false);
   const [roomNotice, setRoomNotice] = useState<string>();
@@ -98,10 +99,7 @@ export default function Room() {
   const [timelapseRecording, setTimelapseRecording] = useState(false);
   const [timelapseUploading, setTimelapseUploading] = useState(false);
   const [timelapseError, setTimelapseError] = useState<string>();
-  const [handRaised, setHandRaised] = useState(false);
-  const [chat, setChat] = useState("");
   const [inviteUsername, setInviteUsername] = useState("");
-  const [messages, setMessages] = useState<any[]>([]);
   const admissionStarted = useRef(false);
   const timelapseRef = useRef<TimelapseCameraHandle>(null);
   const liveRoomRef = useRef<LiveRoomHandle>(null);
@@ -284,12 +282,8 @@ export default function Room() {
     let current = true;
     let pending = false;
     const read = async () => {
-      const [chatResult, detail] = await Promise.all([
-        api.get<{ messages: typeof messages }>(`/rooms/${id}/messages`),
-        api.get<{ timer: RoomTimer }>(`/rooms/${id}`),
-      ]);
+      const detail = await api.get<{ timer: RoomTimer }>(`/rooms/${id}`);
       if (!current) return;
-      setMessages(chatResult.messages);
       setSharedTimer(detail.timer);
     };
     const refresh = () => {
@@ -466,36 +460,6 @@ export default function Room() {
     setPomoPausedRemaining(null);
     setPomoRounds(0);
   };
-  const toggleHand = async () => {
-    try {
-      const result = await api.post<{ handRaised: boolean }>(
-        `/rooms/${id}/hand`,
-        { raised: !handRaised },
-      );
-      setHandRaised(result.handRaised);
-    } catch (e: any) {
-      Alert.alert("Hand raise", e.message);
-    }
-  };
-  const sendChat = async () => {
-    if (!chat.trim()) return;
-    try {
-      const result = await api.post<{ message: any }>(`/rooms/${id}/messages`, {
-        text: chat.trim(),
-      });
-      setMessages((current) => [...current, result.message]);
-      setChat("");
-    } catch (e: any) {
-      Alert.alert("Chat", e.message);
-    }
-  };
-  const react = async (emoji: string) => {
-    try {
-      await api.post(`/rooms/${id}/reactions`, { emoji });
-    } catch (e: any) {
-      Alert.alert("Reaction", e.message);
-    }
-  };
   const invite = async () => {
     if (!inviteUsername.trim()) return;
     try {
@@ -548,6 +512,12 @@ export default function Room() {
       setTimelapseUploading(false);
     }
   };
+  const sounds = useAmbientSounds(joined);
+  useEffect(() => {
+    if (direct !== "general" || !room?.isLive || room.name !== "General Study Focus Room" || attempted.current) return;
+    attempted.current = true;
+    void join();
+  }, [direct, room, join]);
   const nearlyExhausted = remaining !== undefined && remaining <= 300 && remaining > 0;
   if (!room) return roomNotice ? (
     <ScrollView contentContainerStyle={styles.content}>
@@ -729,8 +699,8 @@ export default function Room() {
             onPress={() => setShowTools(true)}
             style={{ alignItems: "center", flex: 1 }}
           >
-            <LayoutGrid color="#232849"/>
-            <Text style={{ color: "#232849", fontSize: 11, fontWeight: "800" }}>Tools</Text>
+            <Headphones color="#232849"/>
+            <Text style={{ color: "#232849", fontSize: 11, fontWeight: "800" }}>Sounds</Text>
           </Pressable>
           <Pressable
             onPress={() => leave(true, undefined, true)}
@@ -745,7 +715,8 @@ export default function Room() {
         <Modal visible={showTools} transparent animationType={reduced ? "none" : "fade"} onRequestClose={() => setShowTools(false)}>
           <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#0008" }}>
             <ScrollView style={{ maxHeight: "85%", backgroundColor: c.canvas, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} contentContainerStyle={{ padding: 16, paddingBottom: bottom+16 }}>
-              <Button title="Close tools" variant="ghost" onPress={() => setShowTools(false)} />
+              <Button title="Done" variant="ghost" onPress={() => setShowTools(false)} />
+              {sounds}
               {nearlyExhausted && <Text style={{ color: c.danger }}>Free room time is running low.</Text>}
           <Card>
             <Text style={[styles.section, { color: c.ink, marginTop: 0 }]}>
@@ -802,49 +773,8 @@ export default function Room() {
           </Card>
           <Card>
             <Text style={[styles.section, { color: c.ink, marginTop: 0 }]}>
-              Room tools
+              Invite a friend
             </Text>
-            <Button
-              title={handRaised ? "Lower hand" : "Raise hand"}
-              variant="secondary"
-              onPress={toggleHand}
-            />
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: 8,
-                marginTop: 8,
-              }}
-            >
-              {["🔥", "👏", "💪", "✨", "❤️", "🎯"].map((emoji) => (
-                <Button
-                  key={emoji}
-                  title={emoji}
-                  variant="ghost"
-                  onPress={() => react(emoji)}
-                />
-              ))}
-            </View>
-            <Field
-              label="Room chat"
-              value={chat}
-              onChangeText={setChat}
-              placeholder="Message the room"
-            />
-            <Button
-              title="Send message"
-              variant="secondary"
-              onPress={sendChat}
-            />
-            {messages.map((message, index) => (
-              <Text
-                key={`${message.id ?? index}`}
-                style={[styles.body, { color: c.muted, marginTop: 8 }]}
-              >
-                {message.username ?? "member"}: {message.text}
-              </Text>
-            ))}
             <Field
               label="Invite friend by username"
               value={inviteUsername}
@@ -859,7 +789,6 @@ export default function Room() {
             />
           </Card>
 
-              {showTools && <RoomWhiteboard roomId={id} />}
             </ScrollView>
           </View>
         </Modal>

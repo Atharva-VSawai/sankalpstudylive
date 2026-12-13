@@ -319,6 +319,26 @@
 - Required authentication for member room details, chat, presence, whiteboard and reaction reads. No Android client or schema edits. The referenced mobile contract and architecture documents were absent.
 - Verified local GATE and General Study guest connections, continuing countdown, exam search, camera sign-in prompt and 401s for protected endpoints. Both rooms were empty. Expiry was tested in unit tests. All 23 website tests, TypeScript and bun run lint passed.
 
+## 2026-12-13 — Web typography and study room preview
+
+- Reviewed public StudyStream destinations, Focusmate, Study Together and video accessibility/performance guidance. Recorded findings in docs/web-ui-review.md.
+- Reworked landing hierarchy, guest entry, search, marketing navigation and shared small type sizes. Edited nine supplied videos into three silent crossfading loops with WebP posters, phone scene switching, pause controls and visibility, reduced-motion and data-saving checks.
+- No backend, schema or Android changes. docs/mobile-contract.md and docs/architecture.md were absent.
+- Checked Chrome at 320, 390, 640, 768, 1024 and 1440 CSS pixels, mobile scene changes, pause, offscreen playback, reduced motion and guest navigation. All 23 web tests, TypeScript and lint passed. Physical devices and authenticated pages were not tested.
+
+## 2026-12-13 — Direct General Study entry and private sound controls
+
+- Linked the public homepage, signed-in dashboard and Android Today screen to the official General Study room using existing discovery and admission flows. Guest access stays view-only.
+- Removed guest collaboration prompts and the Android chat, whiteboard, hand and reaction controls and message polling. Kept invites and shared timers. Added local rain, waves, brown noise and white noise with volume and stop controls. Closing the panel keeps playback running.
+- Checked Chrome guest and demo sign-in, direct admission and Web Audio levels for all four sounds. Installed the debug build on Medium_Phone. Confirmed all four player states, one active audio track and zero after leaving. Fixed a released-player error found on first exit. Local screenshots are under application/verification/general-study. Demo visits used room allowance.
+
+## 2026-12-13 · Public website navigation and study tools
+
+- Reviewed StudyStream home and seven public menu destinations through their footers. Saved screenshots and motion notes in the sibling Sankalp-review directory outside the app.
+- Removed Pricing from both public menus. Kept billing routes and the footer link. Added section links, a first-session walkthrough, support email, interactive Pomodoro plans and an opt-in ambient sound sampler. Guest visitors can browse exam communities before sign-in.
+- Shared existing Solo Study presets with the landing preview. Pass only an allowed preset to the existing timer through the sign-in destination. No backend or session accounting changes.
+- Checked desktop and mobile navigation, reduced motion, preset selection, audio start/stop and the sign-in destination. Ran ESLint and TypeScript. The mobile contract and architecture docs named in AGENTS.md were absent from this checkout.
+
 ## 2026-12-13 · Sankalp identity
 - Created a folded-page S and custom wordmark in public/logo.svg and public/branding/wordmark.svg. Regenerate lockups and platform exports with node scripts/export-brand.mjs.
 - Updated web light/dark headers, compact mark, favicons and social artwork, Expo sign-in, launcher and splash assets. No API or schema changes.

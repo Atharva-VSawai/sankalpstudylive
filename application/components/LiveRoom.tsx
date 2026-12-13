@@ -61,7 +61,7 @@ const RoomSurface = forwardRef<LiveRoomHandle, { disconnectRequested: boolean; c
     </ScrollView>
     {localTrack && !localHidden && <Animated.View style={[styles.pip, { width: pipSize.width, height: pipSize.height }, { transform: pipOffset.getTranslateTransform() }]} {...panResponder.panHandlers}><VideoTrack trackRef={localTrack as any} style={styles.pipVideo} /><View style={styles.pipLabel}><Text numberOfLines={1} style={styles.pipLabelText}>You</Text></View><Pressable onPress={() => setLocalHidden(true)} style={styles.pipHide}><Text style={styles.pipHideText}>×</Text></Pressable><Text style={styles.pipHint}>Drag</Text></Animated.View>}
     {localTrack && localHidden && <Pressable onPress={() => setLocalHidden(false)} style={styles.restorePip}><Text style={styles.restorePipText}>Show my video</Text></Pressable>}
-    <View style={styles.cameraPill}><View style={[styles.dot, { backgroundColor: isCameraEnabled ? c.accent : '#f0ad4e' }]} /><Text style={styles.pillText}>{isCameraEnabled ? 'Camera on' : 'Camera off'} · audio disabled</Text></View>
+    <View style={styles.cameraPill}><View style={[styles.dot, { backgroundColor: isCameraEnabled ? c.accent : '#f0ad4e' }]} /><Text style={styles.pillText}>{isCameraEnabled ? 'Camera on' : 'Camera off'} · mic off</Text></View>
   </View>;
 });
 

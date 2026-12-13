@@ -1,3 +1,4 @@
+import { useAmbientSounds } from "../../components/AmbientSounds";
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +21,7 @@ export default function Study() {
   const [config, setConfig] = useState<Pomodoro>(defaults); const [draft, setDraft] = useState<Pomodoro>(defaults); const [saving, setSaving] = useState(false);
   useEffect(() => { api.get<{ config: Pomodoro }>('/pomodoro/settings').then(r => { setConfig(r.config); setDraft(r.config); }).catch(() => undefined); }, []);
   useEffect(() => { if (!running) return; const tick = () => { const at = startedAtRef.current; if (at) setSeconds(Math.max(0, Math.floor((Date.now() - at) / 1000))); }; tick(); const id = setInterval(tick, 1000); return () => clearInterval(id); }, [running]);
+  const sounds = useAmbientSounds(running);
   const [checking,setChecking]=useState(true);
   const [activeRoom,setActiveRoom]=useState<string>();
   useFocusEffect(React.useCallback(()=>{
@@ -133,6 +135,7 @@ export default function Study() {
         <Button title={running ? 'Finish session' : 'Start focus'} variant="hero" icon={running ? <Square size={16} color={c.hero} /> : <Play size={16} color={c.hero} />} onPress={running ? stop : start} disabled={checking||!!activeRoom} loading={starting || stopping} />
       </View>
     </FadeIn>
+    {running && sounds}
     <Text accessibilityRole="header" style={[styles.section, { color: c.ink }]}>Session reflection</Text>
     <Field label="Notes (optional)" value={note} onChangeText={setNote} multiline placeholder="What did you work on?" />
     {mode==="pomodoro" && !running && <><Text accessibilityRole="header" style={[styles.section, { color: c.ink }]}>Pomodoro settings</Text><Card><Text style={[styles.body, { color: c.muted, marginBottom: 12 }]}>Focus {config.focusMin}m · break {config.breakMin}m · long break {config.longBreakMin}m · {config.rounds} rounds</Text><Field label="Focus minutes" value={String(draft.focusMin)} onChangeText={(v: string) => setDraft({ ...draft, focusMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Break minutes" value={String(draft.breakMin)} onChangeText={(v: string) => setDraft({ ...draft, breakMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Long break minutes" value={String(draft.longBreakMin)} onChangeText={(v: string) => setDraft({ ...draft, longBreakMin: Number(v) || 0 })} keyboardType="number-pad" /><Field label="Rounds" value={String(draft.rounds)} onChangeText={(v: string) => setDraft({ ...draft, rounds: Number(v) || 0 })} keyboardType="number-pad" /><Button title="Save Pomodoro settings" variant="secondary" onPress={savePomodoro} loading={saving} /></Card></>}

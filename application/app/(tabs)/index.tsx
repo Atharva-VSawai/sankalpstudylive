@@ -24,6 +24,13 @@ export default function Dashboard() {
   const goal = useQuery({ queryKey: ['goal'], queryFn: () => api.get<Goal>('/study/goals/today') });
   const streak = useQuery({ queryKey: ['streak'], queryFn: () => api.get<{ current: number; freezesAvailable:number; lastFreezeDate?:string }>('/study/streak') });
   const rooms = useQuery({ queryKey: ['rooms'], queryFn: () => api.get<{ rooms: Room[] }>('/rooms', { live: true, limit: 4 }) });
+  const general = useQuery({
+    queryKey: ['rooms', 'general'],
+    queryFn: async () => {
+      const { rooms } = await api.get<{ rooms: Room[] }>('/rooms', { q: 'General Study', public: true });
+      return rooms.find(r => r.isDefaultRoom && r.name === 'General Study Focus Room' && r.acceptsParticipants !== false) ?? null;
+    },
+  });
   const badges = useQuery({ queryKey: ['dashboard-badges'], queryFn: () => api.get<{ badges: { earned: boolean }[] }>('/study/badges') });
   const sessions = useQuery({ queryKey: ['dashboard-sessions'], queryFn: () => api.get<{ sessions: RecentSession[] }>('/study/sessions') });
   const heatmap = useQuery({ queryKey: ['dashboard-heatmap'], queryFn: () => api.get<{ days: { date: string; minutes: number }[] }>('/study/heatmap', { weeks: 8 }) });
@@ -57,6 +64,11 @@ export default function Dashboard() {
         <View style={{width:'53%'}}><Button title="Solo study" variant="hero" onPress={() => router.navigate('/(tabs)/study')} /></View>
       </View>
     </FadeIn>
+    <View style={{ marginBottom: 10 }}>
+      <Button title={general.isError ? "Retry General Study" : general.isSuccess && !general.data ? "General Study unavailable" : "Join General Study"}
+      loading={general.isPending} disabled={general.isSuccess && !general.data}
+      onPress={() => general.data ? router.push({ pathname: "/room/[id]", params: { id: general.data.id, direct: "general" } }) : void general.refetch()} />
+    </View>
     <FadeIn delay={70}>
       <View style={[styles.row,{gap:10}]}>
         <View style={{flex:1}}><Button title="Rooms" icon={<Users size={17} color={c.onAction}/>} onPress={()=>router.navigate('/(tabs)/rooms')}/></View>

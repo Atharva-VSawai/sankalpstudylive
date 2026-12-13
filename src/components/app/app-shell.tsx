@@ -131,37 +131,44 @@ export function AppShell() {
 }
 
 const publicLinks = [
-  ["/communities", "Communities"], ["/rooms", "Live Rooms"],
-  ["/leaderboard", "Leaderboard"], ["/pricing", "Pricing"],
+  ["/rooms", "Live rooms"],
+  ["/?section=how-it-works", "How it works"],
+  ["/?section=pomodoro", "Pomodoro"],
+  ["/?section=communities", "Communities"],
+  ["/leaderboard", "Leaderboard"],
+  ["/?section=help", "Help"],
 ]
 
 function MarketingHeader() {
   const { me } = useAuth()
   const { navigate, route } = useRouter()
+  const current = route.path === "/" && route.query.has("section") ? `/?section=${route.query.get("section")}` : route.path
   return (
     <header className="sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-3 sm:px-8">
-        <Link to="/" aria-label="Sankalp home" className="flex shrink-0 items-center"><BrandLogo variant="compact" className="hidden min-[440px]:inline-flex md:hidden" /><BrandLogo variant="icon" className="min-[440px]:hidden" /><BrandLogo variant="full" className="hidden md:inline-flex" /></Link>
-        <nav aria-label="Explore" className="hidden lg:flex items-center gap-7 text-sm font-medium">
-          {publicLinks.map(([to, label]) => <Link key={to} to={to} aria-current={route.path === to ? "page" : undefined}
-            className="text-muted-foreground hover:text-primary aria-[current=page]:text-primary">{label}</Link>)}
+      <div className="mx-auto flex h-17 md:h-20 max-w-7xl items-center justify-between px-3 sm:px-8">
+        <Link to="/" aria-label="Sankalp home" className="flex shrink-0 items-center"><BrandLogo variant="compact" className="hidden min-[440px]:inline-flex md:hidden" /><BrandLogo variant="icon" className="min-[440px]:hidden" /><BrandLogo variant="full" size={38} className="hidden md:inline-flex" /></Link>
+        <nav aria-label="Explore" className="hidden min-[1100px]:flex items-center gap-4 xl:gap-6 text-base font-medium">
+          {publicLinks.map(([to, label]) => <Link key={to} to={to} onClick={() => { if (to === current) navigate(to) }} aria-current={current === to ? "page" : undefined}
+            className="explore-link text-muted-foreground hover:text-primary aria-[current=page]:text-primary">{label}</Link>)}
         </nav>
         <div className="flex items-center gap-0.5 sm:gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button className="lg:hidden" aria-label="Explore" variant="ghost" size="icon"><Menu /></Button>
+              <Button className="min-[1100px]:hidden" aria-label="Explore" variant="ghost" size="icon"><Menu /></Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" onCloseAutoFocus={event => {
+              if (document.activeElement?.matches(".landing > section[id]")) event.preventDefault()
+            }}>
               {publicLinks.map(([to, label]) => <DropdownMenuItem key={to} onSelect={() => navigate(to)}>{label}</DropdownMenuItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
           <ThemeToggle />
           {me ? (
-            <Button size="sm" onClick={() => navigate("/dashboard")}>Open app</Button>
+            <Button className="h-11 rounded-full px-3 sm:px-5 sm:text-base" onClick={() => navigate("/dashboard")}>Open app</Button>
           ) : (
             <>
-              <Button variant="ghost" size="sm" onClick={() => navigate("/login")}>Log in</Button>
-              <Button size="sm" onClick={() => navigate("/signup")}>Sign up</Button>
+              <Button variant="ghost" className="h-11 rounded-full px-3 sm:px-5 sm:text-base" onClick={() => navigate("/login")}>Log in</Button>
+              <Button className="h-11 rounded-full px-3 sm:px-5 sm:text-base" onClick={() => navigate("/signup")}>Sign up</Button>
             </>
           )}
         </div>

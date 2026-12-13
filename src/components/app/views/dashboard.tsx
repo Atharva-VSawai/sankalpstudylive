@@ -1,5 +1,7 @@
 "use client"
 
+import { GeneralStudyButton } from "../general-study-button"
+
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ActiveStudySession, activeStudyQueryKey } from "@/lib/active-study"
 import { api } from "@/lib/api-client"
@@ -67,7 +69,8 @@ export function DashboardView() {
           <p className="text-muted-foreground">{greeting()} — {p?.examGoal ? `preparing for ${p.examGoal}` : "let's study"}.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => navigate("/study")}><Play className="size-4" /> {studyLabel}</Button>
+          <GeneralStudyButton />
+          <Button variant="outline" onClick={() => navigate("/study")}><Play className="size-4" /> {studyLabel}</Button>
           <Button variant="outline" onClick={() => navigate(recentRoom ? `/rooms/${recentRoom.id}` : "/rooms")}><Video className="size-4" /> {recentRoom ? "Return to last room" : "Browse rooms"}</Button>
         </div>
       </div>
@@ -196,7 +199,8 @@ export function DashboardView() {
             ) : (sessions?.sessions ?? []).length === 0 ? (
               <div className="py-8 text-center">
                 <p className="text-sm text-muted-foreground mb-3">No sessions yet. Start your first study session.</p>
-                <Button onClick={() => navigate("/study")}><Play className="size-4" /> Start studying</Button>
+                <GeneralStudyButton />
+          <Button variant="outline" onClick={() => navigate("/study")}><Play className="size-4" /> Start studying</Button>
               </div>
             ) : (
               <div className="space-y-1">
