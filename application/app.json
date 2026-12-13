@@ -3,12 +3,14 @@
     "name": "Sankalp",
     "slug": "sankalp",
     "version": "1.0.0",
+    "icon": "./assets/brand/icon.png",
+    "splash": { "image": "./assets/brand/splash.png", "resizeMode": "contain", "backgroundColor": "#F8F7FF" },
     "orientation": "portrait",
     "scheme": "sankalp",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.sankalp.study",
-      "adaptiveIcon": { "foregroundImage": "../public/branding/icon-512.png", "backgroundColor": "#12162E" },
+      "adaptiveIcon": { "foregroundImage": "./assets/brand/adaptive.png", "backgroundColor": "#F8F7FF" },
       "permissions": ["CAMERA"]
     },
     "plugins": ["expo-router", "expo-secure-store", ["expo-camera", { "cameraPermission": "Sankalp uses your camera for optional study timelapses and LiveKit rooms." }], ["expo-image-picker", { "photosPermission": "Sankalp uses your photos for your profile picture." }]],

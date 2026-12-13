@@ -318,3 +318,13 @@
 - Added a ten-minute signed browser pass shared across rooms, viewer-only LiveKit grants through the existing token route, countdown, disconnect and sign-in prompts. Guests never create memberships, study sessions or XP. Server timers are backed by sweeps on member heartbeats. Clearing cookies can reset anonymous access.
 - Required authentication for member room details, chat, presence, whiteboard and reaction reads. No Android client or schema edits. The referenced mobile contract and architecture documents were absent.
 - Verified local GATE and General Study guest connections, continuing countdown, exam search, camera sign-in prompt and 401s for protected endpoints. Both rooms were empty. Expiry was tested in unit tests. All 23 website tests, TypeScript and bun run lint passed.
+
+## 2026-12-13 · Sankalp identity
+- Created a folded-page S and custom wordmark in public/logo.svg and public/branding/wordmark.svg. Regenerate lockups and platform exports with node scripts/export-brand.mjs.
+- Updated web light/dark headers, compact mark, favicons and social artwork, Expo sign-in, launcher and splash assets. No API or schema changes.
+- Checked both website themes at 375, 440 and 1360 pixels. Lint, web and app type checks and Android x86_64 debug build passed. Left the active emulator session running.
+
+## 2026-12-13 · Original lettering
+- Restored the original Sankalp and STUDY LIVE outlines from the prior light logo, using indigo and violet on light backgrounds and white and lavender on dark backgrounds. Re-exported web and app wordmarks. The folded-page symbol and launcher icons are unchanged.
+
+Reduced the original two-line lettering by 26% relative to the symbol in web and app exports. Verified light and dark headers at three widths and checked the app wordmark.

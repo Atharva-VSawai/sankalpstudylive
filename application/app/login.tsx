@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -9,7 +10,6 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BookOpen } from "lucide-react-native";
 import { Link, router } from "expo-router";
 import { Button, Card, FadeIn, Field, styles } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -65,10 +65,7 @@ export default function Login() {
         <FadeIn>
           <View style={[loginStyles.hero, { backgroundColor: c.hero }]}>
             <View pointerEvents="none" style={[loginStyles.ring, { borderColor: c.heroLine }]} />
-            <View style={[styles.row, loginStyles.brand]}>
-              <View style={[loginStyles.icon, { backgroundColor: c.heroLine }]}><BookOpen color={c.heroAccent} size={20} /></View>
-              <Text style={[loginStyles.brandName, { color: c.heroInk }]}>Sankalp</Text>
-            </View>
+            <Image source={require("../assets/brand/wordmark.png")} accessibilityLabel="Sankalp" resizeMode="contain" style={loginStyles.brand} />
             <Text accessibilityRole="header" style={[styles.title, { color: c.heroInk }]}>{signupMode ? "Create your account" : "Welcome back"}</Text>
             <Text style={[styles.subtitle, { color: c.heroMuted }]}>Focus on your own or study alongside others.</Text>
           </View>
@@ -133,8 +130,6 @@ export default function Login() {
 
 const loginStyles = StyleSheet.create({
   hero: { borderRadius: 26, borderCurve: "continuous", overflow: "hidden", padding: 22, gap: 9, marginBottom: 16 },
-  brand: { gap: 9, marginBottom: 8 },
-  icon: { width: 39, height: 39, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  brandName: { fontSize: 16, fontWeight: "800" },
+  brand: { width: 119, height: 35, marginBottom: 8 },
   ring: { position: "absolute", top: -85, right: -60, width: 222, height: 222, borderRadius: 111, borderWidth: 1 },
 });

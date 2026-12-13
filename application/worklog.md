@@ -31,3 +31,11 @@ Reviewed the Next.js app shell, feature views, API routes and Prisma models. The
 - Built and installed Sankalp-Payments.apk using the local debug certificate. Verified the signature, app launch, Settings, payment history, two short silent demo room visits, timer, tools, whiteboard and exit. An authenticated read confirmed no active session after the first visit. Visits used demo allowance. Other concurrent changes, including PassReward, were preserved. No website edits by this task.
 - Ran app TypeScript, app lint, repository lint and 10 passing billing tests with node --experimental-strip-types --test billing.test.mjs. No real payment, recurring mandate or complete 30-minute exhaustion was performed. Scheduled sessions returned HTTP 503 from the deployed service.
 - Reviewed and packaged 32 Android captures in Sankalp-walkthrough.html and Sankalp-screenshots.zip. They contain demo account data and are excluded from Git.
+
+## 2026-12-13 · App identity
+- Applied the shared Sankalp wordmark to login and registration and exported adaptive, round, legacy and splash assets at all five Android densities. Expo uses local assets/brand files. Regenerate with node scripts/export-brand.mjs from the repository root.
+- App type check and Android x86_64 debug assembly passed. No install over the active emulator session.
+
+Restored the original two-line Sankalp Study Live lettering in the sign-in and registration artwork. Kept the folded-page icon.
+
+Reduced the original two-line lettering by 26% relative to the symbol in web and app exports. Verified light and dark headers at three widths and checked the app wordmark.
