@@ -44,8 +44,8 @@ export function PublicProfileView({ username }: { username: string }) {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 pb-24 md:pb-8 space-y-6">
-      <Card className="overflow-hidden">
-        {examMeta && <div className="h-20" style={{ background: `linear-gradient(135deg, ${examMeta.color}, ${examMeta.color}aa)` }} />}
+      <Card className="overflow-hidden py-0">
+        {examMeta && <div className="profile-cover" />}
         <CardContent className={`p-6 ${examMeta ? "-mt-10" : ""}`}>
           <div className="flex flex-col sm:flex-row gap-4 items-start">
             <Avatar name={p.displayName} src={p.avatarUrl} size={80} className="ring-4 ring-background" />

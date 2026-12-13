@@ -1,14 +1,13 @@
 "use client"
 
 import { GeneralStudyButton } from "../general-study-button"
-
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { ActiveStudySession, activeStudyQueryKey } from "@/lib/active-study"
 import { api } from "@/lib/api-client"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
-import { Avatar, formatMinutes, timeAgo, EXAM_META } from "@/components/app/brand"
+import { Avatar, formatMinutes, timeAgo } from "@/components/app/brand"
 import { Link, useRouter } from "@/lib/router"
 import { useAuth } from "@/lib/auth-context"
 import { ActivityHeatmap } from "@/components/app/activity-heatmap"
@@ -21,14 +20,13 @@ import { BuddiesOnlineWidget } from "@/components/app/buddies-online-widget"
 import { AchievementsThisWeek } from "@/components/app/achievements-this-week"
 import { SessionNoteDialog } from "@/components/app/session-note-dialog"
 import { useState } from "react"
-import { NotebookPen, Clock as ClockIcon } from "lucide-react"
-import { Flame, Target, Sparkles, Trophy, Play, Video, Users, Clock, ArrowRight, Zap, Award, BookOpen, TrendingUp } from "lucide-react"
+import { NotebookPen } from "lucide-react"
+import { Flame, Target, Sparkles, Trophy, Play, Video, Users, Clock, ArrowRight, Award, BookOpen, TrendingUp } from "lucide-react"
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip, Cell } from "recharts"
 
 export function DashboardView() {
   const { me } = useAuth()
   const { navigate } = useRouter()
-  const qc = useQueryClient()
 
   const goalQuery = useQuery({ queryKey: ["goals", "today"], queryFn: () => api.get<any>("/study/goals/today") })
   const goal = goalQuery.data
@@ -40,7 +38,7 @@ export function DashboardView() {
     queryFn: () => api.get<{ session: ActiveStudySession | null }>("/study/sessions", { active: true }),
   })
   const recentRoom = sessions?.sessions.find((session) => session.room)?.room
-  const studyLabel = activeStudy?.session ? "View active session" : "Start Solo Study"
+  const studyLabel = activeStudy?.session ? "View active session" : "Start solo study"
   const badgesQuery = useQuery({ queryKey: ["badges"], queryFn: () => api.get<{ badges: any[] }>("/study/badges") })
   const badges = badgesQuery.data
   const leaderboardQuery = useQuery({ queryKey: ["leaderboard", "dashboard"], queryFn: () => api.get<{ rows: any[] }>("/leaderboard", { period: "weekly", limit: 5 }) })
@@ -52,7 +50,6 @@ export function DashboardView() {
   const streak = me?.streak
   const goalPct = goal && goal.targetMin > 0 ? Math.min(100, Math.round((goal.achievedMin / goal.targetMin) * 100)) : 0
   const earnedBadges = badges?.badges.filter((b: any) => b.earned) ?? []
-  const examMeta = p?.examGoal ? EXAM_META[p.examGoal] : null
 
   const weekData = (goalsHistory?.goals ?? []).slice(-7).map((g: any) => ({
     day: new Date(g.date).toLocaleDateString("en", { weekday: "short" }),
@@ -62,22 +59,20 @@ export function DashboardView() {
 
   return (
     <div className="dashboard mx-auto w-full min-w-0 max-w-7xl px-4 py-6 pb-24 md:pb-8 space-y-6">
-      {/* Greeting */}
-      <div className="hero-glow rounded-3xl border p-5 lg:p-7 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl lg:text-3xl font-bold">Hi, {p?.displayName?.split(" ")[0]} 👋</h1>
-          <p className="text-muted-foreground">{greeting()} — {p?.examGoal ? `preparing for ${p.examGoal}` : "let's study"}.</p>
+      <section className="study-welcome">
+        <p className="flex items-center gap-2 text-sm font-medium text-indigo-100">
+          <BookOpen className="size-4" /> {p?.examGoal || "Study dashboard"}
+        </p>
+        <h1 className="mt-2 mb-6 font-bold">{greeting()}{p?.displayName ? `, ${p.displayName.split(" ")[0]}` : ""}</h1>
+        <div className="flex flex-wrap gap-3">
+          <Button className="h-11 bg-white text-indigo-950 hover:bg-indigo-50" onClick={() => navigate("/study")}><Play className="fill-current" /> {studyLabel}</Button>
+          <Button className="h-11 border border-white/40 bg-indigo-950/30 text-white hover:bg-indigo-950/60" onClick={() => navigate(recentRoom ? `/rooms/${recentRoom.id}` : "/rooms")}><Video /> {recentRoom ? "Return to last room" : "Browse rooms"}</Button>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <GeneralStudyButton />
-          <Button variant="outline" onClick={() => navigate("/study")}><Play className="size-4" /> {studyLabel}</Button>
-          <Button variant="outline" onClick={() => navigate(recentRoom ? `/rooms/${recentRoom.id}` : "/rooms")}><Video className="size-4" /> {recentRoom ? "Return to last room" : "Browse rooms"}</Button>
-        </div>
-      </div>
+      </section>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard icon={<Flame className="size-5 text-orange-500" />} label="Current streak" value={`${streak?.current ?? 0}`} sub={`Longest: ${streak?.longest ?? 0}d`} tint="bg-orange-50 dark:bg-orange-950/30" />
+      <div className="stat-strip grid grid-cols-2 lg:grid-cols-4">
+        <StatCard icon={<Flame className="size-5 text-orange-500" />} label="Current streak" value={`${streak?.current ?? 0}d`} sub={`Longest: ${streak?.longest ?? 0}d`} tint="bg-orange-50 dark:bg-orange-950/30" />
         <StatCard icon={<Sparkles className="size-5 text-brand-emerald" />} label="Level" value={`${p?.level ?? 1}`} sub={`${(p?.totalXp ?? 0).toLocaleString()} XP`} tint="bg-secondary" />
         <StatCard icon={<Clock className="size-5 text-sky-600" />} label="Total studied" value={formatMinutes(p?.totalMinutes ?? 0)} sub="All time" tint="bg-sky-50 dark:bg-sky-950/30" />
         <StatCard icon={<Award className="size-5 text-amber-500" />} label="Badges" value={badgesQuery.isPending ? "…" : badgesQuery.isError ? "—" : `${earnedBadges.length}`} sub={badgesQuery.isPending ? "Loading" : badgesQuery.isError ? "Unavailable" : `${badges?.badges.length ?? 0} available`} tint="bg-amber-50 dark:bg-amber-950/30" />
@@ -112,10 +107,10 @@ export function DashboardView() {
                 <div className="h-32">
                   <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <BarChart data={weekData}>
-                      <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={11} />
+                      <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={13} />
                       <YAxis hide />
                       <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} contentStyle={{ borderRadius: 12, border: "1px solid var(--border)", background: "var(--card)", color: "var(--foreground)", fontSize: 12 }} formatter={(v: any) => [`${v} min`, "Studied"]} />
-                      <Bar dataKey="minutes" radius={[6, 6, 0, 0]} maxBarSize={36}>
+                      <Bar isAnimationActive={false} dataKey="minutes" radius={[6, 6, 0, 0]} maxBarSize={36}>
                         {weekData.map((d, i) => (
                           <Cell key={i} fill={d.minutes >= d.target ? "var(--brand-emerald)" : "color-mix(in srgb, var(--primary) 32%, transparent)"} />
                         ))}
@@ -133,8 +128,8 @@ export function DashboardView() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center justify-between">
-              <span className="flex items-center gap-2"><Trophy className="size-4 text-accent-foreground" /> Weekly top</span>
-              <Link to="/leaderboard" className="text-xs text-brand-emerald inline-flex items-center">All <ArrowRight className="size-3" /></Link>
+              <span className="flex items-center gap-2"><Trophy className="size-4 text-accent-foreground" /> Top this week</span>
+              <Link to="/leaderboard" className="text-xs text-brand-emerald inline-flex items-center gap-1">View all <ArrowRight className="size-3" /></Link>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -151,16 +146,19 @@ export function DashboardView() {
                 <span className="text-xs font-semibold">{formatMinutes(r.minutes)}</span>
               </div>
             ))}
-            {leaderboardQuery.isSuccess && (lb?.rows ?? []).length === 0 && <p className="text-xs text-muted-foreground text-center py-4">No data this week. Be the first!</p>}
+            {leaderboardQuery.isSuccess && (lb?.rows ?? []).length === 0 && <p className="text-xs text-muted-foreground text-center py-4">Finish a session to join this week’s leaderboard.</p>}
           </CardContent>
         </Card>
       </div>
 
       {/* Live rooms */}
       <div>
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <h2 className="text-lg font-semibold flex items-center gap-2"><Video className="size-4 text-brand-emerald" /> Live rooms</h2>
-          <Link to="/rooms" className="text-sm text-brand-emerald inline-flex items-center">Browse all <ArrowRight className="size-3.5" /></Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <GeneralStudyButton onlyIfAvailable />
+            <Link to="/rooms" className="text-sm text-brand-emerald inline-flex items-center gap-1">Browse all <ArrowRight className="size-3.5" /></Link>
+          </div>
         </div>
         {roomsQuery.isPending ? <p role="status" className="py-8 text-center text-sm text-muted-foreground">Checking for active rooms…</p> : roomsQuery.isError ? (
           <div role="alert" className="space-y-2 py-8 text-center text-sm"><p>Could not load active rooms.</p><Button size="sm" variant="outline" onClick={() => void roomsQuery.refetch()}>Retry rooms</Button></div>
@@ -170,10 +168,10 @@ export function DashboardView() {
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {(rooms?.rooms ?? []).slice(0, 4).map((r: any) => (
               <Link key={r.id} to={`/rooms/${r.id}`}>
-                <Card className="hover:shadow-md transition-shadow h-full">
-                  <CardContent className="p-3">
+                <Card className="py-0 hover:shadow-md transition-shadow h-full">
+                  <CardContent className="p-5">
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[10px] font-bold text-red-500 inline-flex items-center gap-1"><span className="size-1.5 rounded-full bg-red-500" />LIVE</span>
+                      <span className="text-xs font-semibold text-red-600 dark:text-red-400 inline-flex items-center gap-1"><span className="size-1.5 rounded-full bg-red-500" />LIVE</span>
                       <span className="text-xs text-muted-foreground inline-flex items-center gap-0.5"><Users className="size-3" />{r.participantCount}</span>
                     </div>
                     <h3 className="text-sm font-semibold truncate">{r.name}</h3>
@@ -186,8 +184,6 @@ export function DashboardView() {
         )}
       </div>
 
-      {/* Goal trend sparkline (full width) */}
-      <GoalTrendSparkline />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Recent sessions */}
@@ -199,8 +195,7 @@ export function DashboardView() {
             ) : (sessions?.sessions ?? []).length === 0 ? (
               <div className="py-8 text-center">
                 <p className="text-sm text-muted-foreground mb-3">No sessions yet. Start your first study session.</p>
-                <GeneralStudyButton />
-          <Button variant="outline" onClick={() => navigate("/study")}><Play className="size-4" /> Start studying</Button>
+                <Button variant="outline" onClick={() => navigate("/study")}><Play className="size-4" /> Start studying</Button>
               </div>
             ) : (
               <div className="space-y-1">
@@ -216,11 +211,12 @@ export function DashboardView() {
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><Award className="size-4 text-amber-500" /> Badges</CardTitle></CardHeader>
           <CardContent>
-            {badgesQuery.isPending ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading badges…</p> : badgesQuery.isError ? <div role="alert" className="space-y-2 py-3 text-sm"><p>Could not load badges.</p><Button size="sm" variant="outline" onClick={() => void badgesQuery.refetch()}>Retry badges</Button></div> : <div className="grid min-w-0 grid-cols-3 gap-2 min-[380px]:grid-cols-4">
+            {badgesQuery.isPending ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading badges…</p> : badgesQuery.isError ? <div role="alert" className="space-y-2 py-3 text-sm"><p>Could not load badges.</p><Button size="sm" variant="outline" onClick={() => void badgesQuery.refetch()}>Retry badges</Button></div> : <div className="grid min-w-0 grid-cols-2 gap-2">
+              {!badges?.badges.length && <p className="col-span-full py-4 text-center text-sm text-muted-foreground">No badges available yet.</p>}
               {(badges?.badges ?? []).slice(0, 12).map((b: any) => (
-                <div key={b.slug} className={`aspect-square min-w-0 rounded-lg border flex flex-col items-center justify-center p-1 text-center ${b.earned ? "bg-accent/40" : "opacity-40"}`} title={b.description}>
+                <div key={b.slug} className={`min-w-0 rounded-lg border flex flex-col items-center justify-center p-2 text-center ${b.earned ? "bg-accent/40" : "text-muted-foreground"}`} title={b.description}>
                   <div className="text-lg">{tierEmoji(b.tier)}</div>
-                  <div className="text-[8px] leading-tight font-medium mt-0.5 line-clamp-2">{b.name}</div>
+                  <div className="text-xs leading-tight font-medium mt-0.5 line-clamp-2">{b.name}</div>
                 </div>
               ))}
             </div>}
@@ -228,26 +224,27 @@ export function DashboardView() {
         </Card>
       </div>
 
-      {/* Achievements this week */}
-      <AchievementsThisWeek />
-
-      {/* Activity heatmap + streak freeze */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card className="min-w-0 lg:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base flex items-center gap-2"><TrendingUp className="size-4 text-brand-emerald" /> Study activity</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ActivityHeatmap weeks={14} />
-          </CardContent>
-        </Card>
-        <div className="space-y-4">
-          <RoomAccessWidget />
-          <BuddiesOnlineWidget />
-          <WeeklyGoalRing />
-          <WeeklyStatsCard />
+      <details>
+        <summary className="cursor-pointer rounded-xl border bg-card p-5 font-semibold">Weekly progress, achievements and activity</summary>
+        <div className="mt-5 grid gap-5">
+          <GoalTrendSparkline />
+          <AchievementsThisWeek />
+          <Card className="min-w-0">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><TrendingUp className="size-4" /> Study activity</CardTitle>
+            </CardHeader>
+            <CardContent><ActivityHeatmap weeks={14} /></CardContent>
+          </Card>
+          <div className="grid gap-5 xl:grid-cols-2">
+            <WeeklyGoalRing />
+            <WeeklyStatsCard />
+          </div>
           <StreakFreezeCard />
         </div>
+      </details>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <RoomAccessWidget />
+        <BuddiesOnlineWidget />
       </div>
     </div>
   )
@@ -255,7 +252,7 @@ export function DashboardView() {
 
 function StatCard({ icon, label, value, sub, tint }: { icon: React.ReactNode; label: string; value: string; sub: string; tint: string }) {
   return (
-    <Card className="min-w-0 py-0"><CardContent className="p-3 sm:p-5">
+    <div className="min-w-0 p-3 sm:p-5">
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <span className={`size-8 shrink-0 rounded-xl flex items-center justify-center sm:size-10 ${tint}`}>{icon}</span>
         <div className="min-w-0">
@@ -264,17 +261,17 @@ function StatCard({ icon, label, value, sub, tint }: { icon: React.ReactNode; la
           <div className="text-xs text-muted-foreground truncate">{sub}</div>
         </div>
       </div>
-    </CardContent></Card>
+    </div>
   )
 }
 
 function greeting() {
   const h = new Date().getHours()
-  if (h < 5) return "Burning the midnight oil"
+  if (h < 5) return "Welcome back"
   if (h < 12) return "Good morning"
   if (h < 17) return "Good afternoon"
   if (h < 21) return "Good evening"
-  return "Good night"
+  return "Welcome back"
 }
 
 function tierEmoji(t: string) {

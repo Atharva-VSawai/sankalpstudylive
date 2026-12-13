@@ -101,7 +101,7 @@ export function AppShell() {
   // Individual room view is full-screen (no chrome) — only /rooms/[id], not /rooms listing
   if (isIndividualRoom && (me || guestRoute)) {
     return (
-      <div className="min-h-screen flex flex-col bg-background">
+      <div className={me && !isMarketing ? "workspace min-h-screen flex flex-col bg-background" : "min-h-screen flex flex-col bg-background"}>
         {view}
         {me && <PassReward key={me.id} userId={me.id} />}
         <Toaster />
@@ -110,7 +110,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className={me && !isMarketing ? "workspace min-h-screen flex flex-col bg-background" : "min-h-screen flex flex-col bg-background"}>
       {isMarketing ? (
         <MarketingHeader />
       ) : me ? (
@@ -120,10 +120,10 @@ export function AppShell() {
       )}
       <div className="flex flex-1 w-full">
         {me && !isMarketing && <AppSidebar />}
-        <PageMotion path={path}>{view}</PageMotion>
+        <PageMotion path={path} workspace={!!me && !isMarketing}>{view}</PageMotion>
       </div>
       {me && <PassReward key={me.id} userId={me.id} />}
-      <Footer />
+      {(!me || isMarketing) && <Footer />}
       {me && !isMarketing && <MobileNav />}
       <Toaster />
     </div>

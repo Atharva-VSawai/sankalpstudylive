@@ -35,7 +35,7 @@ export function LeaderboardView() {
     <div className="mx-auto max-w-4xl px-4 py-8 pb-24 md:pb-8">
       <div className="mb-6">
         <h1 className="text-2xl font-bold flex items-center gap-2"><Trophy className="size-6 text-amber-500" /> Leaderboard</h1>
-        <p className="text-muted-foreground">Server-tracked study minutes. No client-reported time counts.</p>
+        <p className="text-muted-foreground">Compare study time by group and time period.</p>
       </div>
 
       {/* Scope + period */}

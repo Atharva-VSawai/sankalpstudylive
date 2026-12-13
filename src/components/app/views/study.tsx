@@ -185,11 +185,11 @@ export function StudyView() {
   const goalPct = goal && goal.targetMin > 0 ? Math.min(100, (goal.achievedMin / goal.targetMin) * 100) : 0
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] hero-glow flex items-center justify-center px-4 py-8 pb-24 md:pb-8">
-      <div className="w-full max-w-4xl fade-in">
+    <div className="min-h-[calc(100vh-4rem)] solo-study flex items-start justify-center px-4 py-8 pb-24 md:pb-8">
+      <div className="w-full max-w-3xl">
         <div className="text-center mb-6">
           <h1 className="text-2xl font-bold">Solo study</h1>
-          <p className="text-muted-foreground">Pick a task, set your pace and take regular breaks.</p>
+          <p className="text-muted-foreground">Choose a focus time and a break length.</p>
         </div>
 
         {active.isError && (
@@ -220,21 +220,21 @@ export function StudyView() {
             </div>
 
             {/* Timer ring */}
-            <div className="relative mx-auto aspect-square w-full max-w-56 sm:max-w-64 md:max-w-72 rounded-full bg-gradient-to-b from-secondary/50 to-card">
+            <div className="relative mx-auto aspect-square w-full max-w-48 sm:max-w-60 rounded-full bg-gradient-to-b from-secondary/50 to-card">
               <svg viewBox="0 0 200 200" className="size-full -rotate-90">
-                <circle cx="100" cy="100" r="88" fill="none" stroke="var(--muted)" strokeWidth="10" />
+                <circle cx="100" cy="100" r="88" fill="none" stroke="var(--muted)" strokeWidth="6" />
                 <circle
                   cx="100" cy="100" r="88" fill="none"
                   stroke={mode === "focus" ? "var(--primary)" : "var(--brand-saffron)"}
-                  strokeWidth="10" strokeLinecap="round"
+                  strokeWidth="6" strokeLinecap="round"
                   strokeDasharray={2 * Math.PI * 88}
                   strokeDashoffset={2 * Math.PI * 88 * (1 - pct / 100)}
                   className="motion-safe:transition-[stroke-dashoffset,stroke] duration-500"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <div className="text-[2.65rem] sm:text-6xl font-bold tracking-tight font-mono tabular-nums">{mm}:{ss}</div>
-                <div className="text-sm text-muted-foreground mt-1">{mode === "focus" ? "Focus" : "Break"} · Round {round}</div>
+                <div className="text-[2.65rem] sm:text-6xl font-semibold tracking-[-.055em] tabular-nums">{mm}:{ss}</div>
+                <div className="text-sm text-muted-foreground mt-1">{mode === "focus" ? "Focus" : "Break"}{round > 0 && ` · ${round} completed`}</div>
                 {running && <div className="text-xs text-brand-emerald mt-1 inline-flex items-center gap-1"><span className="size-1.5 rounded-full bg-brand-emerald animate-pulse" /> tracking</div>}
               </div>
             </div>
@@ -253,11 +253,11 @@ export function StudyView() {
             </div>
 
             {/* Presets */}
-            <div className="mt-6 grid grid-cols-3 gap-2">
+            <p className="mt-6 mb-2 text-center text-xs text-muted-foreground">Focus / break in minutes</p>
+            <div className="grid grid-cols-3 gap-2">
               {studyPresets.map(([f, b]) => (
-                <button key={f} onClick={() => { setFocusMin(f); setBreakMin(b); setRemaining(f * 60); setRunning(false); setMode("focus") }} className={cn("rounded-lg border p-2 text-center transition", focusMin === f ? "border-primary bg-primary/5" : "hover:bg-accent")}>
-                  <div className="text-sm font-semibold">{f}/{b}</div>
-                  <div className="text-xs text-muted-foreground">focus / break</div>
+                <button key={f} aria-pressed={focusMin === f} onClick={() => { setFocusMin(f); setBreakMin(b); setRemaining(f * 60); setRunning(false); setMode("focus") }} className={cn("rounded-lg border p-2 text-center transition", focusMin === f ? "border-primary bg-primary/5" : "hover:bg-accent")}>
+                  <div className="text-sm font-semibold">{f} / {b}</div>
                 </button>
               ))}
             </div>

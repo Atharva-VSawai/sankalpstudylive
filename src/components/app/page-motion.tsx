@@ -4,7 +4,7 @@ import { useEffect, type ReactNode, useRef } from "react"
 import { inView, motion, useReducedMotion, useScroll } from "framer-motion"
 
 // Keep the route mounted so a transition never resets form or timer state.
-export function PageMotion({ path, children }: { path: string; children: ReactNode }) {
+export function PageMotion({ path, children, workspace }: { workspace?: boolean; path: string; children: ReactNode }) {
   const main = useRef<HTMLElement>(null)
   const reduced = useReducedMotion()
   const { scrollYProgress } = useScroll()
@@ -22,13 +22,20 @@ export function PageMotion({ path, children }: { path: string; children: ReactNo
       effect.onfinish = () => animations.delete(effect)
     }
 
+    if (workspace) {
+      const animation = root.animate([
+        { opacity: .72, transform: "translateY(5px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ], { duration: 200, easing: "cubic-bezier(.2,.75,.25,1)" })
+      return () => animation.cancel()
+    }
     if (path !== "/") {
       const title = root.querySelector("h1")
       if (title) enter(title, 8)
     }
     // Content stays visible if observers or animations are unavailable.
     const blocks = root.querySelectorAll<HTMLElement>(
-      ".landing > section:not(:first-child), .dashboard > .grid, .pricing-grid"
+      ".landing > section:not(:first-child), .pricing-grid"
     )
     const stop = inView(Array.from(blocks), block => {
       const items = block.matches(".grid") ? block.children : block.querySelectorAll("h2, .grid > *")
@@ -39,10 +46,10 @@ export function PageMotion({ path, children }: { path: string; children: ReactNo
       stop()
       animations.forEach(effect => effect.cancel())
     }
-  }, [path, reduced])
+  }, [path, reduced, workspace])
 
   return <>
-    {!reduced && <motion.div aria-hidden className="pointer-events-none fixed top-0 inset-x-0 z-50 h-[3px] origin-left bg-gradient-to-r from-indigo-500 via-violet-400 to-orange-300" style={{ scaleX: scrollYProgress }} />}
+    {!workspace && !reduced && <motion.div aria-hidden className="pointer-events-none fixed top-0 inset-x-0 z-50 h-[3px] origin-left bg-gradient-to-r from-indigo-500 via-violet-400 to-orange-300" style={{ scaleX: scrollYProgress }} />}
     <main ref={main} className="flex-1 min-w-0">{children}</main>
   </>
 }

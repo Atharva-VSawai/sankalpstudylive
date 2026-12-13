@@ -99,7 +99,7 @@ export function JournalView() {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><NotebookPen className="size-6 text-brand-emerald" /> Study journal</h1>
-          <p className="text-muted-foreground">Your full study history with notes, tags and reflections. Filter to find what you worked on.</p>
+          <p className="text-muted-foreground">Find past sessions by date, note or tag.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => exportCsv()} title="Download all sessions as CSV">
           <Download className="size-4" /> Export CSV
@@ -107,20 +107,20 @@ export function JournalView() {
       </div>
 
       {/* Stats summary */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card><CardContent className="p-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card className="py-0"><CardContent className="p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground"><Clock className="size-3.5" />Total</div>
           <div className="text-xl font-bold">{formatMinutes(stats.total)}</div>
         </CardContent></Card>
-        <Card><CardContent className="p-4">
+        <Card className="py-0"><CardContent className="p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground"><BookOpen className="size-3.5" />Sessions</div>
           <div className="text-xl font-bold">{sessions.length}</div>
         </CardContent></Card>
-        <Card><CardContent className="p-4">
+        <Card className="py-0"><CardContent className="p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground"><NotebookPen className="size-3.5" />With notes</div>
           <div className="text-xl font-bold">{stats.withNotes}</div>
         </CardContent></Card>
-        <Card><CardContent className="p-4">
+        <Card className="py-0"><CardContent className="p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground"><Tag className="size-3.5" />Unique tags</div>
           <div className="text-xl font-bold">{allTags.length}</div>
         </CardContent></Card>

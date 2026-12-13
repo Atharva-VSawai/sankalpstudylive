@@ -1,6 +1,6 @@
 "use client"
 
-import { Logo, Avatar } from "@/components/app/brand"
+import { Avatar } from "@/components/app/brand"
 import { BrandLogo } from "@/components/branding/logo"
 import { ThemeToggle } from "@/components/app/theme-toggle"
 import { useAuth } from "@/lib/auth-context"
@@ -12,15 +12,26 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Bell, Search, Settings, User, LogOut, Shield, Zap, Crown, Sparkles, LayoutDashboard, BookOpen, Users, Video, Trophy, UserPlus, NotebookPen } from "lucide-react"
-import { useState } from "react"
-import { CommandDialog } from "@/components/ui/command"
+import { Menu, Bell, Search, Settings, User, LogOut, Shield, Zap, Crown, Sparkles, LayoutDashboard, BookOpen, Users, Video, Trophy, UserPlus, NotebookPen } from "lucide-react"
+import { useState, useEffect } from "react"
+import { CommandDialog, CommandInput, CommandItem, CommandList, CommandEmpty } from "@/components/ui/command"
 
 export function AppHeader() {
   const { me, logout } = useAuth()
   const { navigate } = useRouter()
   const qc = useQueryClient()
   const [cmdOpen, setCmdOpen] = useState(false)
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault()
+        setCmdOpen(open => !open)
+      }
+    }
+    window.addEventListener("keydown", shortcut)
+    return () => window.removeEventListener("keydown", shortcut)
+  }, [])
 
   const { data } = useQuery({
     queryKey: ["notifications", "unread"],
@@ -52,16 +63,16 @@ export function AppHeader() {
           onClick={() => setCmdOpen(true)}
         >
           <Search className="size-4 mr-2" />
-          <span className="text-sm">Search…</span>
-          <kbd className="ml-auto text-[10px] rounded bg-muted px-1.5 py-0.5">⌘K</kbd>
+          <span className="text-sm">Find a page</span>
+          <kbd className="ml-auto text-[10px] rounded bg-muted px-1.5 py-0.5">Ctrl / ⌘ K</kbd>
         </Button>
-        <Button variant="ghost" size="icon" className="sm:hidden" onClick={() => setCmdOpen(true)}>
+        <Button variant="ghost" size="icon" aria-label="Find a page" className="sm:hidden" onClick={() => setCmdOpen(true)}>
           <Search className="size-4" />
         </Button>
 
         <div className="ml-auto flex items-center gap-1">
           <ThemeToggle />
-          <Link to="/notifications" className="relative inline-flex items-center justify-center size-9 rounded-md hover:bg-accent">
+          <Link to="/notifications" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="relative inline-flex items-center justify-center size-9 rounded-md hover:bg-accent">
             <Bell className="size-4" />
             {unread > 0 && (
               <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-accent text-accent-foreground text-[10px] font-bold flex items-center justify-center">
@@ -70,7 +81,7 @@ export function AppHeader() {
             )}
           </Link>
           <DropdownMenu>
-            <DropdownMenuTrigger className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <DropdownMenuTrigger aria-label="Account menu" className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Avatar name={me?.profile?.displayName} src={me?.profile?.avatarUrl} size={34} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
@@ -99,6 +110,7 @@ export function AppHeader() {
                 </>
               )}
               <DropdownMenuSeparator />
+              <DropdownMenuItem asChild><a href="mailto:support@sankalpstudylive.in">Contact support</a></DropdownMenuItem>
               <DropdownMenuItem onClick={() => logoutMut.mutate()} className="text-destructive focus:text-destructive">
                 <LogOut className="size-4 mr-2" /> Log out
               </DropdownMenuItem>
@@ -113,32 +125,26 @@ export function AppHeader() {
 
 function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
   const { navigate } = useRouter()
-  const go = (to: string) => { setOpen(false); navigate(to) }
+  const { me } = useAuth()
+  const pages = [
+    ["Dashboard", "/dashboard"], ["Solo study", "/study"], ["Live rooms", "/rooms"],
+    ["Study journal", "/journal"], ["Communities", "/communities"], ["Leaderboard", "/leaderboard"],
+    ["Friends", "/friends"], ["Notifications", "/notifications"], ["My profile", "/profile"],
+    ["Settings", "/settings"], ["Room access plans", "/pricing"], ["Community guidelines", "/community-guidelines"],
+    ["Privacy", "/privacy"], ["Terms", "/terms"],
+  ]
+  if (me?.role === "admin" || me?.role === "moderator") pages.push(["Admin", "/admin"])
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
-      <div className="p-2">
-        <input
-          autoFocus
-          placeholder="Search pages…"
-          className="w-full bg-transparent outline-none text-sm px-2 py-2"
-          onKeyDown={(e) => { if (e.key === "Enter") go("/dashboard") }}
-        />
-      </div>
-      <div className="border-t">
-        {[
-          ["Dashboard", "/dashboard"], ["Solo study", "/study"], ["Study journal", "/journal"], ["Communities", "/communities"], ["Live rooms", "/rooms"],
-          ["Leaderboard", "/leaderboard"], ["Friends", "/friends"], ["Notifications", "/notifications"],
-          ["My profile", "/profile"], ["Settings", "/settings"], ["Pricing", "/pricing"], ["Admin", "/admin"],
-        ].map(([label, to]) => (
-          <button
-            key={to}
-            onClick={() => go(to)}
-            className="w-full text-left px-3 py-2 text-sm hover:bg-accent rounded-md"
-          >
+    <CommandDialog title="Find a page" description="Choose a destination" open={open} onOpenChange={setOpen}>
+      <CommandInput placeholder="Find a page…" aria-label="Find a page" />
+      <CommandList className="max-h-[min(55dvh,30rem)]">
+        <CommandEmpty>No matching pages.</CommandEmpty>
+        {pages.map(([label, to]) => (
+          <CommandItem className="cursor-pointer" key={to} value={label} onSelect={() => { setOpen(false); navigate(to) }}>
             {label}
-          </button>
+          </CommandItem>
         ))}
-      </div>
+      </CommandList>
     </CommandDialog>
   )
 }
@@ -158,14 +164,16 @@ export function AppSidebar() {
   }
   return (
     <aside className="hidden md:flex bg-sidebar w-52 lg:w-60 shrink-0 flex-col gap-1 p-3 border-r sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto scroll-thin">
+      <p>Study</p>
       {item("/dashboard", "Dashboard", <LayoutDashboard className="size-4" />)}
       {item("/study", "Solo study", <BookOpen className="size-4" />)}
-      {item("/journal", "Study journal", <NotebookPen className="size-4" />)}
-      {item("/communities", "Communities", <Users className="size-4" />)}
       {item("/rooms", "Live rooms", <Video className="size-4" />)}
+      {item("/journal", "Study journal", <NotebookPen className="size-4" />)}
+      <p>Connect</p>
+      {item("/communities", "Communities", <Users className="size-4" />)}
       {item("/leaderboard", "Leaderboard", <Trophy className="size-4" />)}
       {item("/friends", "Friends", <UserPlus className="size-4" />)}
-      <div className="my-2 h-px bg-border" />
+      <p>Account</p>
       {item("/profile", "Profile", <User className="size-4" />)}
       {item("/settings", "Settings", <Settings className="size-4" />)}
       {(me?.role === "admin" || me?.role === "moderator") && (
@@ -187,17 +195,16 @@ export function AppSidebar() {
 export function MobileNav() {
   const { route, navigate } = useRouter()
   const path = route.path === "/" ? "/" : `/${route.segments.join("/")}`
+  const [open, setOpen] = useState(false)
   const items: { to: string; label: string; icon: React.ReactNode }[] = [
     { to: "/dashboard", label: "Home", icon: <LayoutDashboard className="size-5" /> },
     { to: "/study", label: "Study", icon: <BookOpen className="size-5" /> },
     { to: "/rooms", label: "Rooms", icon: <Video className="size-5" /> },
     { to: "/communities", label: "Groups", icon: <Users className="size-5" /> },
-    { to: "/leaderboard", label: "Ranks", icon: <Trophy className="size-5" /> },
-    { to: "/profile", label: "Me", icon: <User className="size-5" /> },
   ]
   return (
     <nav aria-label="Main mobile navigation" className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-      <div className="grid grid-cols-6 h-16">
+      <div className="grid grid-cols-5 h-16">
         {items.map((it) => {
           const active = path === it.to || path.startsWith(it.to + "/")
           return (
@@ -207,7 +214,11 @@ export function MobileNav() {
             </button>
           )
         })}
+        <button aria-label="More pages" onClick={() => setOpen(true)} className={`flex flex-col items-center justify-center gap-1 text-xs ${items.some(it => path === it.to || path.startsWith(it.to + "/")) ? "text-muted-foreground" : "text-primary"}`}>
+          <Menu className="size-5" /> More
+        </button>
       </div>
+      <CommandPalette open={open} setOpen={setOpen} />
     </nav>
   )
 }

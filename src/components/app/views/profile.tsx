@@ -51,8 +51,8 @@ export function ProfileView() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 pb-24 md:pb-8 space-y-6">
       {/* Header */}
-      <Card className="overflow-hidden">
-        {examMeta && <div className="h-20" style={{ background: `linear-gradient(135deg, ${examMeta.color}, ${examMeta.color}aa)` }} />}
+      <Card className="overflow-hidden py-0">
+        {examMeta && <div className="profile-cover" />}
         <CardContent className={`p-6 ${examMeta ? "-mt-10" : ""}`}>
           <div className="flex flex-col sm:flex-row gap-4 items-start">
             <Avatar name={p.displayName} src={p.avatarUrl} size={80} className="ring-4 ring-background" />
@@ -139,7 +139,7 @@ export function ProfileView() {
                 <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={10} interval={1} />
                 <YAxis hide />
                 <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} contentStyle={{ borderRadius: 12, border: "1px solid var(--border)", background: "var(--card)", color: "var(--foreground)", fontSize: 12 }} formatter={(v: any) => [`${v} min`, "Studied"]} />
-                <Bar dataKey="minutes" radius={[4, 4, 0, 0]} maxBarSize={24}>
+                <Bar isAnimationActive={false} dataKey="minutes" radius={[4, 4, 0, 0]} maxBarSize={24}>
                   {last14.map((d, i) => <Cell key={i} fill={d.minutes > 0 ? "var(--brand-emerald)" : "color-mix(in srgb, var(--muted-foreground) 30%, transparent)"} />)}
                 </Bar>
               </BarChart>

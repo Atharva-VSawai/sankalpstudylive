@@ -41,7 +41,7 @@ export function WeeklyGoalRing() {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="flex items-center gap-5">
+        <div className="flex flex-wrap items-center gap-5">
           {/* Ring */}
           <div className="relative shrink-0">
             <svg width="110" height="110" viewBox="0 0 110 110" className="-rotate-90">
@@ -72,7 +72,7 @@ export function WeeklyGoalRing() {
           </div>
 
           {/* Legend + days dots */}
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-[min(100%,15rem)]">
             <div className="text-sm font-medium mb-1">
               {allHit ? "Perfect week! 🎉" : someHit ? `${goalHitDays} of ${totalDays} days hit` : "No goals hit yet"}
             </div>
@@ -84,7 +84,7 @@ export function WeeklyGoalRing() {
                   : "Start a session today to hit your first goal this week."}
             </p>
             {/* Day dots */}
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {last7Goals.map((g: any, i: number) => {
                 const d = new Date(g.date)
                 const label = d.toLocaleDateString("en", { weekday: "narrow" })

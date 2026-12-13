@@ -89,9 +89,9 @@ function CommunityCard({ community, isJoined, atLimit }: { community: any; isJoi
     },
   })
   return (
-    <Card className="overflow-hidden hover:shadow-md transition-shadow">
+    <Card className="overflow-hidden gap-0 py-0 hover:shadow-md transition-shadow">
       <div className="h-20" style={{ background: `linear-gradient(135deg, ${community.color}, ${community.color}cc)` }} />
-      <CardContent className="p-4 -mt-8 relative">
+      <CardContent className="p-5 -mt-12 relative">
         <div className="size-14 rounded-2xl bg-card border-4 border-card flex items-center justify-center text-white font-bold text-lg" style={{ background: community.color }}>
           {community.name.slice(0, 2).toUpperCase()}
         </div>
@@ -100,12 +100,12 @@ function CommunityCard({ community, isJoined, atLimit }: { community: any; isJoi
             <h3 className="font-semibold">{community.name}</h3>
             <p className="text-xs text-muted-foreground">{community.examGoal}</p>
           </div>
-          {community.isFeatured && <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent text-accent-foreground font-medium">Featured</span>}
+          {community.isFeatured && <span className="text-xs px-1.5 py-0.5 rounded bg-accent text-accent-foreground font-medium">Featured</span>}
         </div>
         <p className="mt-2 text-sm text-muted-foreground line-clamp-2">{community.description}</p>
         <div className="mt-3 flex flex-wrap gap-1">
           {community.tags?.slice(0, 3).map((t: string) => (
-            <span key={t} className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">#{t}</span>
+            <span key={t} className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">#{t}</span>
           ))}
         </div>
         <div className="mt-3 flex items-center gap-4 text-xs text-muted-foreground">

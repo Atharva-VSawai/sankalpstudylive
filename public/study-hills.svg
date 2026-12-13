@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 210" fill="none">
+  <defs>
+    <radialGradient id="sky" cx="70%" cy="70%" r="74%">
+      <stop stop-color="#ffca93"/><stop offset=".28" stop-color="#e39bbc"/>
+      <stop offset=".65" stop-color="#8873da"/><stop offset="1" stop-color="#493ca6"/>
+    </radialGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#493ca6"/><stop offset=".52" stop-color="#493ca6" stop-opacity="0"/>
+    </linearGradient>
+    <path id="tree" d="M0 0 -9 0 -4-11 -8-10 -3-21 -6-20 0-42 6-20 3-21 8-10 4-11 9 0Z"/>
+    <path id="star" d="M0-5Q0 0 4 0Q0 0 0 5Q0 0-4 0Q0 0 0-5" fill="white"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h620v210H0z"/>
+  <circle cx="427" cy="98" r="53" fill="#ffe9be" opacity=".18"/>
+  <circle cx="427" cy="98" r="39" fill="#ffefc9"/>
+  <g opacity=".85">
+    <use href="#star" x="239" y="38"/><use href="#star" x="559" y="49"/><use href="#star" x="350" y="68"/>
+    <path stroke="white" stroke-width="2" stroke-linecap="round" d="M191 55h.1M273 66h.1M320 29h.1M456 26h.1M540 70h.1M593 22h.1M364 48h.1"/>
+  </g>
+  <path stroke="#513a84" stroke-width="1.6" stroke-linecap="round" d="M482 65q6-2 9 3 1-6 7-8m-30 19q4-1 6 2 1-4 5-5m23-24q4-1 6 2 1-4 5-5"/>
+  <path fill="#9d79bc" d="m0 115 210 8 73-35 36 15 14-3 74 32 52-18 26 2 73-29 62 14v109H0Z"/>
+  <path fill="#7860b4" d="m0 152 209-34 31 9 51-12 122 34 64-10 74-33 69-26v130H0Z"/>
+  <path fill="#594ca4" d="M0 100q138-37 287 31l143 43 190-44v80H0Z"/>
+  <path fill="#413988" d="M0 179q85-67 235-21t259-4l126-49v105H0Z"/>
+  <g fill="#292766">
+    <path d="M0 128q143-20 258 43t292-17l70-19v75H0Z"/>
+    <use href="#tree" transform="translate(519 173) scale(.8)"/><use href="#tree" transform="translate(534 169) scale(1.2)"/>
+    <use href="#tree" transform="translate(554 160)"/><use href="#tree" transform="translate(570 160) scale(1.7)"/>
+    <use href="#tree" transform="translate(586 154) scale(1.25)"/><use href="#tree" transform="translate(605 149) scale(2.2)"/>
+    <use href="#tree" transform="translate(498 183) scale(.6)"/>
+  </g>
+  <path fill="url(#shade)" d="M0 0h620v210H0z"/>
+</svg>

@@ -70,7 +70,7 @@ export function FriendsView() {
         <CardContent className="p-4">
           <div className="relative">
             <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by username or name…" className="pl-9" autoFocus />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by username or name…" className="pl-9" aria-label="Search by username or name" />
           </div>
           {q && (
             <div className="mt-3 space-y-1">

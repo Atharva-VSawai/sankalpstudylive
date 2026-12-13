@@ -348,3 +348,8 @@
 - Restored the original Sankalp and STUDY LIVE outlines from the prior light logo, using indigo and violet on light backgrounds and white and lavender on dark backgrounds. Re-exported web and app wordmarks. The folded-page symbol and launcher icons are unchanged.
 
 Reduced the original two-line lettering by 26% relative to the symbol in web and app exports. Verified light and dark headers at three widths and checked the app wordmark.
+
+## 2026-12-13 · Signed-in web experience
+- Reviewed local screenshots with synthetic account data before editing. Recorded findings, research and scope in docs/member-ui-review.md.
+- Updated dashboard hierarchy, responsive navigation, page search, study controls, room discovery, communities, profiles, journal, friends, rankings and shared typography and motion. Kept public landing design, API, auth, Prisma and session accounting unchanged.
+- Checked desktop and mobile screenshots, keyboard and mobile navigation, reduced motion, dashboard expansion and timer task retention. bun run lint and bunx tsc --noEmit passed. The two contract and architecture files named by AGENTS.md remain missing.
